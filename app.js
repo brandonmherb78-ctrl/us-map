@@ -109,7 +109,8 @@ function style(){
     line('hl-st','strand',null,c.acc,zoomed(8,3,14,7,18,18),{paint:{'line-opacity':.55}})
     line('st-hit','streets','transportation_name','#000',6,{minzoom:8,filter:['in',G('class'),['literal',RC]],paint:{'line-opacity':0}})
     text('l-st','streets','transportation_name',G('name'),zoomed(12,10.5,16,13),c.ink,MED,{minzoom:11.5,layout:{'symbol-placement':'line','symbol-spacing':320,'text-max-angle':35,'text-padding':4,'symbol-sort-key':rank},paint:{'text-halo-color':c.dhalo,'text-halo-width':1.5}})
-    fill('st-out','outside',c.bg,{filter:['==',G('o'),0]})}
+    // Roads across the border are covered, along with the strip of shore that the coarse lake shapes miss
+    fill('st-out','outside',c.bg,{filter:['==',G('o'),0]});add('st-out2','fill','abroad',null,{paint:{'fill-color':c.bg}})}
   for(const pass of [0,1])for(const k of ROADS)for(const [x,src,z] of two)line('r-'+k+(pass?'':'-case')+x,src,'roads',pass?c[k]:c.hcase,HW[k][pass],z)
   for(const k of ['short','class1','sys','amtrak'])for(const [x,src,z] of two){const s=k==='short',ly='rail',b={layout:{'line-cap':'butt'},...z}
     line('t-'+k+'-case'+x,src,ly,c.rcase,s?4.2:5.4,b);line('t-'+k+x,src,ly,col(k),s?2.4:3.4,b);line('t-'+k+'-tie'+x,src,ly,'#fff',1.2,{...b,paint:{'line-dasharray':s?[1.7,5]:[4.2,4.2]}})}
@@ -139,7 +140,7 @@ function style(){
   text('l-county','admin','places',G('n'),12.5,c.lcty,BOLD,{minzoom:4.8,layout:{'symbol-sort-key':['-',0,['coalesce',G('a'),0]]}})
   const full=min=>['case',oneOf('s',big(min)),G('n'),G('ab')];text('l-state','admin','places',['step',['zoom'],full(80000),2.6,full(36000),3.1,full(17000),3.7,full(8000),4.3,full(3000),5,full(800),6,G('n')],15,c.state,BOLD,{maxzoom:9,layout:{'text-padding':0,'symbol-sort-key':['-',0,['match',G('s'),...Object.keys(SN).flatMap(s=>[s,SN[s].a||0]),0]]}})
   const tiles=n=>({type:'vector',tiles:['us://'+n+'/{z}/{x}/{y}'],minzoom:arch[n].minzoom,maxzoom:arch[n].maxzoom,bounds:arch[n].bounds}),geo=data=>({type:'geojson',data})
-  const sources={streets:{type:'vector',url:ROADURL},strand:geo(strand),admin:tiles('admin'),base:tiles('base'),overview:tiles('overview'),nj:tiles('nj'),streams:tiles('streams'),spot:geo(spot),hov:geo(EMPTY)}
+  const sources={streets:{type:'vector',url:ROADURL},strand:geo(strand),abroad:geo('tiles/border.json'),admin:tiles('admin'),base:tiles('base'),overview:tiles('overview'),nj:tiles('nj'),streams:tiles('streams'),spot:geo(spot),hov:geo(EMPTY)}
   if(satellite){for(const k in BACK){const [minzoom,maxzoom,bounds]=BACK[k];sources['back-'+k]={type:'raster',tileSize:256,minzoom,maxzoom,bounds,tiles:['us-sat://{z}/{x}/{y}']}}
     if(live)sources.live={type:'raster',tileSize:256,maxzoom:LIVE[mode].maxzoom,tiles:[LIVE[mode].url]}}
   return {version:8,glyphs:'us-font://{fontstack}/{range}',sources,layers:L}
@@ -167,7 +168,7 @@ function refresh(){
   const roadS=one?[['any',['!',['has','s']],oneOf('s',ids)]]:[]
   for(const k of ROADS){const v=st.h&&st.hk[k],f=all(['==',G('k'),k],...roadS);for(const x of ['','-lo']){put('r-'+k+x,v,f);put('r-'+k+'-case'+x,v,f)}if(k!=='t')put('l-'+k,v&&st.num,all(['==',G('k'),k],['has','r'],...roadS))}
   const chk=all(['==',G('v'),1],oneOf('s',ids),oneOf('k',ROADS.filter(k=>st.hk[k])));put('r-chk',st.h&&one,chk);put('r-chk-case',st.h&&one,chk)
-  for(const x of ['st-case','st','hl-st','st-hit'])show(x,st.d);show('st-out',st.d&&!satellite)
+  for(const x of ['st-case','st','hl-st','st-hit'])show(x,st.d);for(const x of ['st-out','st-out2'])show(x,st.d&&!satellite);{const v=st.w&&(st.wk.o||st.wk.l)?pal().water:pal().bg;if(map.getPaintProperty('st-out2','fill-color')!==v)map.setPaintProperty('st-out2','fill-color',v)}
   put('l-st',st.d,['all',['has','name'],['step',['zoom'],['==',rank,0],12,['<=',rank,1],13,['<=',rank,2],14,['in',G('class'),['literal',RC]]]])
   const own=Object.keys(C1).filter(k=>st.c1[k]),inside=a=>['any',NONE,...a.map(s=>['in',','+s+',',['coalesce',G('st'),'']])]
   const rail={amtrak:[st.r&&st.rn&&st.rk.amtrak,all(['==',G('o'),'amtrak'])],class1:[st.r&&st.rn&&st.rk.class1,all(['==',G('o'),'class1'],oneOf('own',own))],
