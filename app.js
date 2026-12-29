@@ -313,7 +313,7 @@ async function resolve(h,at,most){
   let best=null;for(const r of await detailTile(...tileOf(at)).catch(()=>[])){if(r.p.class!==c||h.p.bare&&!routesOn(r.p,h.p.s).some(x=>x.k===h.p.k))continue;const n=nearest(r.g,at);if(n.d<14&&(!best||n.d<best.n.d))best={r,n}}
   if(!best)return plain
   const q=best.r.p,lines=await wholeRoad(q,best.n.line,at,most),k=h.p.bare?routesOn(q,h.p.s):0,x=k&&k.find(x=>x.k===h.p.k)
-  return {...h,p:x?{...x,live:true,also:k.filter(y=>y!==x).map(y=>y.n)}:{...h.p,n:q.name||q.ref},lines,sure:true}
+  return {...h,p:x?{...x,live:true,also:k.filter(y=>y!==x).map(y=>y.n)}:{...h.p,n:q.name||routesOn(q,h.p.s)[0]?.n||q.ref},lines,sure:true}
 }
 const single=h=>h&&(h.kind==='street'||h.p.bare)
 
