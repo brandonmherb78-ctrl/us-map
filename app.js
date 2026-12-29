@@ -125,7 +125,6 @@ function style(){
     line('st-case','streets',T,c.dcase,road([5,.7,.5,.4,.4,.3,.2,.2],[10,1.4,1.1,.8,.5,.5,.3,.3],[12,2.8,2.3,1.6,.8,.9,.4,.4],[14,7,6.2,5,3.6,3.8,2.2,1.4],[18,26,24,21,16,13,8,6]),{...j,minzoom:5})
     line('st','streets',T,c.dfill,road([12,1.4,1.1,.6,.1,.1,0,0],[14,5.4,4.6,3.5,2.2,2.4,1,.3],[18,23.5,21.5,18.5,13.7,11,6.2,4.2]),{...j,minzoom:12})
     line('hl-st','strand',null,c.acc,zoomed(8,3,14,7,18,18),{paint:{'line-opacity':.55}})
-    line('st-hit','streets','transportation_name','#000',6,{minzoom:8,filter:['in',G('class'),['literal',RC]],paint:{'line-opacity':0}})
     text('l-st','streets','transportation_name',G('name'),zoomed(12,10.5,16,13),c.ink,MED,{minzoom:11.5,layout:{'symbol-placement':'line','symbol-spacing':320,'text-max-angle':35,'text-padding':4,'symbol-sort-key':rank},paint:{'text-halo-color':c.dhalo,'text-halo-width':1.5}})
     // Roads across the border are covered by one exact shape that leaves US bridges and causeways open
     add('st-out','fill','abroad',null,{paint:{'fill-color':c.bg}});line('st-edge','admin','states',c.state,1.4)}
@@ -192,7 +191,7 @@ function refresh(){
     for(const e of ['','-case']){show('h-'+k+e,v&&roadLive);show('hn-'+k+e,v&&roadLive);tone('r-'+k+e,'line-opacity',!roadLive?1:k==='s'?['step',['zoom'],1,FULL,['case',LOCAL,1,0]]:k==='t'?['step',['zoom'],1,FULL,0]:['step',['zoom'],1,NEAR,['case',SIDE,1,0],FULL,0])}}
   tone('hl-line','line-opacity',roadLive?['step',['zoom'],.6,FULL,0]:.6);show('hl-hw',st.h&&roadLive)
   const chk=all(['==',G('v'),1],oneOf('s',ids),oneOf('k',ROADS.filter(k=>st.hk[k])));put('r-chk',st.h&&one,chk);put('r-chk-case',st.h&&one,chk)
-  for(const x of ['st-case','st','hl-st','st-hit'])show(x,st.d);show('st-out',st.d);show('st-edge',st.d&&st.states);tone('st-out','fill-color',satellite?'#08111c':st.w&&(st.wk.o||st.wk.l)?pal().water:pal().bg);tone('st-out','fill-opacity',satellite?zoomed(5,0,7,.86):1)
+  for(const x of ['st-case','st','hl-st'])show(x,st.d);show('st-out',st.d);show('st-edge',st.d&&st.states);tone('st-out','fill-color',satellite?'#08111c':st.w&&(st.wk.o||st.wk.l)?pal().water:pal().bg);tone('st-out','fill-opacity',satellite?zoomed(5,0,7,.86):1)
   // Over imagery, states outside the selection go nearly dark while roads are on, so only the selected ones read
   tone('mask-off','fill-color',satellite&&(st.d||st.h)?'#08111ce0':pal().off)
   put('l-st',st.d,['all',['has','name'],['step',['zoom'],['==',rank,0],12,['<=',rank,1],13,['<=',rank,2],14,['in',G('class'),['literal',RC]]]])
@@ -220,7 +219,7 @@ function highlight(){
 }
 
 // ---- Picking
-const HIT=[['pins','pin'],['hn-t','road'],['hn-i','road'],['hn-u','road'],['hn-s','road'],['r-t','road'],['r-i','road'],['r-u','road'],['r-s','road'],['r-t-lo','road'],['r-i-lo','road'],['r-u-lo','road'],['r-s-lo','road'],['h-i','road'],['h-u','road'],['h-s','road'],['t-amtrak','rail'],['t-sys','rail'],['t-class1','rail'],['t-short','rail'],['t-amtrak-lo','rail'],['t-sys-lo','rail'],['t-class1-lo','rail'],['t-short-lo','rail'],['st-hit','street'],['st','street'],['st-case','street'],['w-fill','water'],['reach','flow'],['nj','flow'],['reach-dash','flow'],['nj-dash','flow'],['rivers','river'],['f-town','town'],['f-county','county'],['land','state']]
+const HIT=[['pins','pin'],['hn-t','road'],['hn-i','road'],['hn-u','road'],['hn-s','road'],['r-t','road'],['r-i','road'],['r-u','road'],['r-s','road'],['r-t-lo','road'],['r-i-lo','road'],['r-u-lo','road'],['r-s-lo','road'],['h-i','road'],['h-u','road'],['h-s','road'],['t-amtrak','rail'],['t-sys','rail'],['t-class1','rail'],['t-short','rail'],['t-amtrak-lo','rail'],['t-sys-lo','rail'],['t-class1-lo','rail'],['t-short-lo','rail'],['st-case','street'],['w-fill','water'],['reach','flow'],['nj','flow'],['reach-dash','flow'],['nj-dash','flow'],['rivers','river'],['f-town','town'],['f-county','county'],['land','state']]
 // A stored highway piece that the live layer has replaced is invisible, so it cannot be clicked up close
 const drawn=f=>!roadLive||f.sourceLayer!=='roads'||f.layer.id.startsWith('r-t-')||map.getZoom()<FULL||f.layer.id==='r-s'&&['42','15'].includes(f.properties.s)&&String(f.properties.r||'').length>=4
 function liveRoad(f,under){
@@ -234,26 +233,89 @@ function hit(p,pad){
   if(seen('r-chk')){const f=map.queryRenderedFeatures(box,{layers:['r-chk']})[0];if(f)return {kind:'road',p:f.properties,id:f.id,f}}
   if(masked)return under?{kind:'state',p:{s:under},id:+under}:null
   const near=map.queryRenderedFeatures(box,{layers:live.filter(x=>!EXACT.has(x))}),at=map.queryRenderedFeatures(p,{layers:live.filter(x=>EXACT.has(x))})
-  for(const [id,kind] of HIT){const fs=(EXACT.has(id)?at:near).filter(f=>f.layer.id===id&&drawn(f)),f=fs.find(f=>!f.properties.c)||fs[0];if(f&&f.source==='streets'&&kind==='road'){const p=liveRoad(f,under);if(p)return {kind,p,id:f.id,f};continue}if(f)return {kind,p:kind==='street'?{n:f.properties.name||f.properties.ref,named:!!f.properties.name,k:f.properties.ramp?4:CLASS[f.properties.class]??3,s:under}:f.properties,id:f.id,f}}
+  const spot=map.unproject(p),here=[spot.lng,spot.lat],close=fs=>fs.length<2?fs[0]:fs.map(f=>[nearest(strips(f.geometry),here).d,f]).sort((a,b)=>a[0]-b[0])[0][1]
+  for(const [id,kind] of HIT){const fs=(EXACT.has(id)?at:near).filter(f=>f.layer.id===id&&drawn(f)),f=kind==='street'||id.startsWith('h-')?close(fs):fs.find(f=>!f.properties.c)||fs[0];if(f&&f.source==='streets'&&kind==='road'){const p=liveRoad(f,under);if(p)return {kind,p,id:f.id,f};continue}if(f)return {kind,p:kind==='street'?{k:f.properties.ramp?4:CLASS[f.properties.class]??3,s:under}:f.properties,id:f.id,f}}
   return null
 }
-const same=h=>h.kind==='street'?'street|'+(h.p.n||'')+'|'+h.p.s+'|'+h.f.geometry.coordinates.flat(9).slice(0,2):LAYER[h.kind]||h.kind==='water'?h.kind+h.id:h.kind+'|'+(h.p.n||h.id||'')+'|'+(h.p.k||h.p.o||'')+'|'+(h.p.g||h.p.s||'')
+const same=h=>LAYER[h.kind]||h.kind==='water'?h.kind+h.id:h.kind+'|'+(h.p.n||h.id||'')+'|'+(h.p.k||h.p.o||'')+'|'+(h.p.g||h.p.s||'')
+let asking=0,resting,shown=null,clicks=0
+function hoverRoad(h,at,done){
+  if(shown&&nearest(shown.lines,at).d<7&&shown.cls===h.f.properties.class)return done(shown)
+  const no=++asking;clearTimeout(resting);mark(hovered,'hov',false);hovered=null;hover.k='road';shown=null
+  const here=nearest(strips(h.f.geometry),at);map.getSource('hov')?.setData(here.line?drawing(stretch(here)):EMPTY);done(h)
+  resting=setTimeout(()=>resolve(h,at,6).then(r=>{if(no!==asking)return;shown={...r,cls:h.f.properties.class};map.getSource('hov')?.setData(r.lines.length?drawing(r.lines):EMPTY);done(shown)}).catch(()=>{}),90)
+}
 function hover(h){
+  if(hover.k==='road'){asking++;clearTimeout(resting);shown=null}
   const k=h?same(h):'';if(k===hover.k)return;hover.k=k
   mark(hovered,'hov',false);hovered=h&&LAYER[h.kind]?{kind:h.kind,id:h.kind==='state'?+h.p.s:h.id}:null;mark(hovered,'hov',true)
-  let fs=[];if(h?.kind==='street')fs=follow(h.f).features;else if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[h.f.layer.id]});fs=q.filter(f=>same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
+  let fs=[];if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[h.f.layer.id]});fs=q.filter(f=>same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
   map.getSource('hov')?.setData(fs.length?{type:'FeatureCollection',features:fs}:EMPTY)
 }
 
-// One road only: starting from the clicked piece, follow pieces with the same name that touch it, not every road of that name
-function follow(f){
-  const p=f.properties,key=p.name?'name':'ref',one=[{type:'Feature',properties:{},geometry:f.geometry}],lines=g=>g.type==='LineString'?[g.coordinates]:g.coordinates;if(!p[key])return {type:'FeatureCollection',features:one}
-  const box=c=>{let a=[1e9,1e9,-1e9,-1e9];for(const q of c)a=[Math.min(a[0],q[0]),Math.min(a[1],q[1]),Math.max(a[2],q[0]),Math.max(a[3],q[1])];return a},gap=.0006
-  let rest=map.querySourceFeatures('streets',{sourceLayer:'transportation_name',filter:['==',G(key),p[key]]}).flatMap(x=>lines(x.geometry)).map(c=>({c,b:box(c)}))
-  const got=lines(f.geometry).map(c=>({c,b:box(c)})),near=(p,c)=>{for(let i=1;i<c.length;i++){const [x,y]=c[i-1],dx=c[i][0]-x,dy=c[i][1]-y,t=Math.max(0,Math.min(1,((p[0]-x)*dx+(p[1]-y)*dy)/(dx*dx+dy*dy||1)));if(Math.hypot(p[0]-x-t*dx,p[1]-y-t*dy)<gap)return true}return false}
-  for(let i=0;i<got.length&&i<3000;i++){const g=got[i],keep=[];for(const r of rest){const apart=r.b[0]>g.b[2]+gap||r.b[2]<g.b[0]-gap||r.b[1]>g.b[3]+gap||r.b[3]<g.b[1]-gap;if(!apart&&(near(r.c[0],g.c)||near(r.c.at(-1),g.c)||near(g.c[0],r.c)||near(g.c.at(-1),r.c)))got.push(r);else keep.push(r)}rest=keep}
-  return {type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:got.map(g=>g.c)}}]}
+// ---- One road only. Away from street level the drawn tiles join all roads of a class into one shape without names, so the road under
+// the pointer is looked up in the full-detail tile for that spot, then followed by name into the next tiles.
+// Read the named roads out of one vector tile: [{p:properties, g:[[lng,lat]...][]}]
+function namedRoads(buf,z,x,y){
+  const b=new Uint8Array(buf),T=new TextDecoder(),out=[],n2=2**z;let at=0
+  const v=()=>{let r=0,m=1,c;do{c=b[at++];r+=(c&127)*m;m*=128}while(c&128);return r},skip=t=>{if(t===0)v();else if(t===1)at+=8;else if(t===2){const n=v();at+=n}else at+=4}
+  const each=(end,f)=>{while(at<end){const k=v();if(f(k>>3,k&7)!==true)skip(k&7)}},str=()=>{const n=v(),s=T.decode(b.subarray(at,at+n));at+=n;return s}
+  each(b.length,(f,t)=>{if(f!==3)return;const end=v()+at,start=at;let name='';each(end,f=>{if(f===1){name=str();return true}});at=start
+    if(name!=='transportation_name'){at=end;return true}
+    const keys=[],vals=[],feats=[];let ext=4096
+    each(end,f=>{if(f===3){keys.push(str());return true}if(f===5){ext=v();return true}if(f===4){const e=v()+at;let q=null;each(e,(f,t)=>{if(f===1){q=str();return true}if(f===4||f===5){q=v();return true}if(f===6){const u=v();q=u%2?-(u+1)/2:u/2;return true}if(f===7){q=!!v();return true}});vals.push(q);return true}if(f===2){const e=v()+at;feats.push([at,e]);at=e;return true}})
+    for(const [s,e] of feats){at=s;let tags=[],type=0,geom=null;each(e,f=>{if(f===2){const q=v()+at;while(at<q)tags.push(v());return true}if(f===3){type=v();return true}if(f===4){geom=[v()+at];geom.unshift(at);at=geom[1];return true}});if(type!==2||!geom)continue
+      const p={};for(let i=0;i<tags.length;i+=2)p[keys[tags[i]]]=vals[tags[i+1]]
+      const g=[];let X=0,Y=0,l;at=geom[0];const zz=()=>{const u=v();return u%2?-(u+1)/2:u/2};while(at<geom[1]){const c=v(),n=c>>3;if((c&7)===7)continue;for(let i=0;i<n;i++){X+=zz();Y+=zz();if((c&7)===1){l=[];g.push(l)}const my=Math.PI*(1-2*(y+Y/ext)/n2);l.push([(x+X/ext)/n2*360-180,Math.atan(Math.sinh(my))*180/Math.PI])}}
+      out.push({p,g})}
+    at=end;return true})
+  return out
 }
+const detail=new Map()
+function detailTile(x,y){
+  const k=x+'/'+y;let p=detail.get(k);if(p)return p
+  const u=map.getSource('streets')?.tiles?.[0];if(!u)return Promise.resolve([])
+  p=fetch(u.replace('{z}',14).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).then(b=>namedRoads(b,14,x,y).filter(r=>RC.includes(r.p.class)));p.catch(()=>detail.delete(k))
+  detail.set(k,p);while(detail.size>60)detail.delete(detail.keys().next().value);return p
+}
+const strips=g=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]
+const flat=c=>{const s=512*2**map.getZoom();return [(c[0]+180)/360*s,(1-Math.asinh(Math.tan(c[1]*Math.PI/180))/Math.PI)/2*s]}
+// Nearest spot on a set of lines to a point, in screen pixels: {d, line, i, t}
+function nearest(lines,at){
+  const [X,Y]=flat(at),b={d:1e9};for(const l of lines){let p=flat(l[0]);for(let i=1;i<l.length;i++){const q=flat(l[i]),dx=q[0]-p[0],dy=q[1]-p[1],t=Math.max(0,Math.min(1,((X-p[0])*dx+(Y-p[1])*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(X-p[0]-t*dx,Y-p[1]-t*dy);if(d<b.d)Object.assign(b,{d,line:l,i,t});p=q}}
+  return b
+}
+// A road without a name has no known ends, so only the stretch beside the pointer is marked
+function stretch(n,reach=70){
+  const {line:l,i,t}=n,mid=[l[i-1][0]+(l[i][0]-l[i-1][0])*t,l[i-1][1]+(l[i][1]-l[i-1][1])*t],walk=(k,step)=>{const o=[];let left=reach,p=mid;for(;l[k]&&left>0;k+=step){const a=flat(p),b=flat(l[k]),d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d>left){o.push([p[0]+(l[k][0]-p[0])*left/d,p[1]+(l[k][1]-p[1])*left/d]);break}o.push(l[k]);left-=d;p=l[k]}return o}
+  return [[...walk(i-1,-1).reverse(),mid,...walk(i,1)]]
+}
+const drawing=lines=>({type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:lines}}]})
+const spanOf=c=>{const a=[1e9,1e9,-1e9,-1e9];for(const q of c){if(q[0]<a[0])a[0]=q[0];if(q[1]<a[1])a[1]=q[1];if(q[0]>a[2])a[2]=q[0];if(q[1]>a[3])a[3]=q[1]}return a}
+const tileOf=c=>{const n=2**14;return [Math.floor((c[0]+180)/360*n),Math.floor((1-Math.asinh(Math.tan(c[1]*Math.PI/180))/Math.PI)/2*n)]}
+// All pieces of one named road that connect to the piece pointed at, reading at most `most` tiles
+async function wholeRoad(p,first,at,most){
+  const key=p.name?'name':'ref',gap=.0004,got=[{c:first,b:spanOf(first)}],used=new Set,start=tileOf(at),todo=[start],asked=new Set([start.join()]);let rest=[]
+  const near=(p,c)=>{for(let i=1;i<c.length;i++){const [x,y]=c[i-1],dx=c[i][0]-x,dy=c[i][1]-y,t=Math.max(0,Math.min(1,((p[0]-x)*dx+(p[1]-y)*dy)/(dx*dx+dy*dy||1)));if(Math.hypot(p[0]-x-t*dx,p[1]-y-t*dy)<gap)return true}return false}
+  let from=0
+  while(todo.length&&used.size<most){
+    const next=todo.splice(0,Math.min(4,most-used.size));for(const t of next)used.add(t.join())
+    for(const R of await Promise.all(next.map(t=>detailTile(...t).catch(()=>[]))))for(const r of R)if(r.p[key]===p[key])for(const c of r.g)if(c!==first)rest.push({c,b:spanOf(c)})
+    from=0;for(let i=from;i<got.length&&got.length<4000;i++){const g=got[i],keep=[];for(const r of rest){const apart=r.b[0]>g.b[2]+gap||r.b[2]<g.b[0]-gap||r.b[1]>g.b[3]+gap||r.b[3]<g.b[1]-gap;if(!apart&&(near(r.c[0],g.c)||near(r.c.at(-1),g.c)||near(g.c[0],r.c)||near(g.c.at(-1),r.c)))got.push(r);else keep.push(r)}rest=keep}
+    for(const g of got)for(const e of [g.c[0],g.c.at(-1)]){const t=tileOf(e),k=t.join();if(!asked.has(k)){asked.add(k);todo.push(t)}}
+  }
+  return got.map(g=>g.c)
+}
+// Work out which single road is under the pointer: its name, kind and shape
+async function resolve(h,at,most){
+  const c=h.f.properties.class,here=nearest(strips(h.f.geometry),at),plain={...h,lines:here.line?stretch(here):[],sure:true};if(!here.line)return plain
+  if(h.f.properties.ramp)return plain
+  let best=null;for(const r of await detailTile(...tileOf(at)).catch(()=>[])){if(r.p.class!==c||h.p.bare&&!routesOn(r.p,h.p.s).some(x=>x.k===h.p.k))continue;const n=nearest(r.g,at);if(n.d<14&&(!best||n.d<best.n.d))best={r,n}}
+  if(!best)return plain
+  const q=best.r.p,lines=await wholeRoad(q,best.n.line,at,most),k=h.p.bare?routesOn(q,h.p.s):0,x=k&&k.find(x=>x.k===h.p.k)
+  return {...h,p:x?{...x,live:true,also:k.filter(y=>y!==x).map(y=>y.n)}:{...h.p,n:q.name||q.ref},lines,sure:true}
+}
+const single=h=>h&&(h.kind==='street'||h.p.bare)
 
 // ---- Info cards
 const area=km=>{const q=km*.386102;return q>=10?fmt(Math.round(q))+' sq mi':q>=1?q.toFixed(1)+' sq mi':q*640<1?(q*640).toPrecision(2)+' acres':fmt(Math.round(q*640))+' acres'}
@@ -272,7 +334,7 @@ function describe(h){
   else if(h.kind==='road'&&p.live){o.sub=p.bare?'Zoom in to see its number':p.k==='s'&&p.s?stateName(p.s)+' state route':KN[p.k];o.note='Route number and shape: © OpenStreetMap contributors, via OpenFreeMap';o.also=[...new Set(p.also||[])].filter(n=>n!==p.n);if(o.also.length)o.rows=[['Shares the road with',o.also.join(', ')]]
     if(!p.bare){o.hw=p.k==='t'?['==',G('name'),p.n]:p.way?['all',bareRef,['==',G('ref'),p.way]]:['any',...SLOT.map(i=>['all',['==',slotNet(i),p.net],['==',slotRef(i),p.ref]])];o.hl={roads:['all',['==',G('k'),p.k],p.r?['==',G('r'),p.r]:['==',G('n'),p.n],...(p.s&&p.k==='s'?[['==',G('s'),p.s]]:[])]}}}
   else if(h.kind==='road'){o.sub=p.k==='s'&&p.s?stateName(p.s)+' state route':KN[p.k];o.note='Road shape: '+(p.s==='34'?'© OpenStreetMap contributors':'US Census TIGER/Line 2025');o.hl={roads:['all',['==',G('k'),p.k],p.r?['==',G('r'),p.r]:['==',G('n'),p.n],...(p.s&&p.k==='s'?[['==',G('s'),p.s]]:[])]}}
-  else if(h.kind==='street'){o.title=p.n||'Unnamed road';o.sub=RK[p.k]+(p.s?' · '+stateName(p.s):'');o.note='Source: © OpenStreetMap contributors, via OpenFreeMap.'}
+  else if(h.kind==='street'){o.title=p.n||(p.k===4?'Ramp or connector':'Unnamed road');o.sub=(p.n||p.k!==4?RK[p.k]:'No name on the map data')+(p.s?' · '+stateName(p.s):'');o.note='Source: © OpenStreetMap contributors, via OpenFreeMap.'}
   else if(h.kind==='rail'){const sy=SYS.sys.find(x=>x.id===p.sys),c1=C1[p.own];if(p.o==='class1'&&c1)o.title=p.n.replace(/ · [^·]+$/,'')+' · '+c1[0];o.color=p.o==='class1'?c1?.[1]:p.o==='amtrak'?'#1d4f91':p.c;o.sub=p.o==='class1'?(c1?.[0]||p.own)+' · Class I freight':p.o==='amtrak'?'Amtrak':sy?sy.n+' · '+sy.ty:'Short-line / regional freight railroad';if(p.osm)o.note='© OpenStreetMap contributors · way '+p.osm;o.hl={rail:['all',['==',G('n'),p.n],['==',G('o'),p.o]]}}
   else if(h.kind==='town'){const cn=countyName(p.co);o.sub=(cn?cn+', ':'')+stateName(p.s);o.tip=(p.t||'Town')+' · '+(cn?cn+', ':'')+SN[p.s].ab;o.rows=[['Type',p.t||'Town'],...pop(p)];o.area={kind:'town',id:h.id}}
   else if(h.kind==='county'){o.sub='County · '+stateName(p.s);o.rows=[...(p.k!=null?[[MCD.has(p.s)?'Towns':'Incorporated places',fmt(p.k)]]:[]),...pop(p)];if(p.wl!=null)o.rows.push(['Lakes',fmt(p.wl),1],['Reservoirs',fmt(p.wr)],['Ponds',fmt(p.wp)]);o.note=(!MCD.has(p.s)&&p.k!=null?'In '+stateName(p.s)+', towns are incorporated cities and towns; land between them is unincorporated. ':'')+'Water counts include mapped waterbodies in each county they cross. Name markers are excluded.';o.area={kind:'county',id:h.id}}
@@ -481,12 +543,14 @@ async function start(){
   for(const [t,k] of [[window,'online'],[window,'focus'],[document,'visibilitychange']])t.addEventListener(k,()=>{if(!document.hidden)for(const go of [...naps])go()})
   map.on('click',e=>{
     if(e.originalEvent.detail>1)return // second half of a double-click zoom
-    const h=hit(e.point,map.getZoom()<5?2:phone?11:6);if(!h){card(null);return}
+    const h=hit(e.point,map.getZoom()<5?2:phone?11:6);const turn=++clicks;if(!h){card(null);return}
     // Clicking a state selects it, clicking it again clears it. The map stays where it is.
     if(h.kind==='state'){const s=h.p.s,on=!sel.has(s);if(on)sel.add(s);else sel.delete(s);card(null);selected(false);if(on)card(describe(h));return}
-    const o=describe(h);if(h.kind==='street')o.strand=follow(h.f);o.click=[e.lngLat.lng,e.lngLat.lat];card(o,h.kind==='pin'||h.kind==='flow'&&!o.hl?.reach?[e.lngLat.lng,e.lngLat.lat]:null)
+    const at=[e.lngLat.lng,e.lngLat.lat]
+    if(single(h)){resolve(h,at,24).catch(()=>h).then(r=>{if(turn!==clicks)return;const o=describe(r);if(r.kind==='street'&&r.lines)o.strand=drawing(r.lines);o.click=at;card(o,null)});return}
+    const o=describe(h);o.click=at;card(o,h.kind==='pin'||h.kind==='flow'&&!o.hl?.reach?[e.lngLat.lng,e.lngLat.lat]:null)
   })
-  if(!phone){let q;map.on('mousemove',e=>{cancelAnimationFrame(q);q=requestAnimationFrame(()=>{const t=$('tip'),h=map.isMoving()?null:hit(e.point,5);map.getCanvas().style.cursor=h?'pointer':'';hover(h);if(!h){t.style.display='none';return}const o=describe(h);t.innerHTML=esc(o.title)+'<small>'+esc(o.tip||o.sub)+'</small>';t.style.display='block';t.style.left=Math.min(e.point.x+14,innerWidth-t.offsetWidth-8)+'px';t.style.top=Math.min(e.point.y+14,innerHeight-t.offsetHeight-8)+'px'})});for(const x of ['mouseout','movestart'])map.on(x,()=>{$('tip').style.display='none';hover(null)})}
+  if(!phone){let q;map.on('mousemove',e=>{cancelAnimationFrame(q);q=requestAnimationFrame(()=>{const t=$('tip'),h=map.isMoving()?null:hit(e.point,5);map.getCanvas().style.cursor=h?'pointer':'';if(!h){hover(h);t.style.display='none';return}const say=h=>{const o=describe(h);t.innerHTML=single(h)&&!h.sure?esc(o.sub):esc(o.title)+'<small>'+esc(o.tip||o.sub)+'</small>'};if(single(h))hoverRoad(h,[e.lngLat.lng,e.lngLat.lat],say);else{hover(h);say(h)}t.style.display='block';t.style.left=Math.min(e.point.x+14,innerWidth-t.offsetWidth-8)+'px';t.style.top=Math.min(e.point.y+14,innerHeight-t.offsetHeight-8)+'px'})});for(const x of ['mouseout','movestart'])map.on(x,()=>{$('tip').style.display='none';hover(null)})}
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change',restyle);new MutationObserver(restyle).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})
 }
 start().catch(e=>{console.error(e);const l=$('load');if(l)l.textContent='The map could not start. Check your connection and reload the page.'})
