@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interactive US Map</title>
+<meta name="claude:search" content="An interactive map of the United States that you pan and zoom like an online street map. Pick states, search for a lake, stream, town or county, and switch on layers for highways, railroads, lakes, reservoirs, ponds, rivers and streams, counties and towns. Click any feature for its details. Pale land with floating white panels, light and dark.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+/* VOICE: calm, utilitarian web-map; the map is everything, controls float quietly.
+   IDEA: a national atlas sheet you can slide and zoom from the whole country down to one town.
+   PICTURE: the full-bleed United States, panels hovering over it.
+   COLOUR and TYPE: pale paper land on a soft grey-blue field, one signal blue accent; Public Sans throughout.
+   LAYOUT: map fills viewport; state selector top-left, layers card under it, zoom bottom-right, info card top-right. */
+:root{color-scheme:light dark;--bg:light-dark(#e4e9ee,#0f151c);--land:light-dark(#f7f5f0,#232b36);--ink:light-dark(#1d232b,#e8ecf1);--mute:light-dark(#5b6572,#9aa6b4);--panel:light-dark(#ffffff,#1a2029);--line:light-dark(#e2e5e9,#2d3642);--acc:light-dark(#1a73e8,#7cacf8);--state:light-dark(#4a4f57,#c4ccd6);--cty:light-dark(#8a6fb0,#b9a2dc);--twn:light-dark(#a7a39a,#55606e);--halo:light-dark(#f7f5f0,#232b36);--shadow:0 1px 3px rgba(0,0,0,.18),0 4px 14px rgba(0,0,0,.12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Public Sans",system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+.card{background:var(--panel);border-radius:12px;box-shadow:var(--shadow)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.markerKey{margin:0 0 6px 32px;font-size:12px;color:var(--mute)}.markerKey b{color:var(--river);font-size:16px}#markerStates{max-height:150px;overflow:auto;margin-left:32px}#markerStates .sw{font-size:13px;min-height:34px}#markerTitle{font-size:14px}
+#styles{padding:0 0 7px;margin-bottom:11px;border-bottom:1px solid var(--line)}
+#styles summary,#styles label{display:flex;align-items:center;cursor:pointer;min-height:38px;gap:10px;font-size:15px}
+#styles summary{font-weight:600;list-style:none}#styles summary::-webkit-details-marker{display:none}
+#styles summary span{margin-left:auto;color:var(--mute);font-size:13px;font-weight:400}
+#styles[open] svg{transform:rotate(180deg)}#styles label{padding:6px 10px;border-radius:10px;margin:4px 0}
+#styles label:has(:checked){background:color-mix(in srgb,var(--acc) 10%,transparent)}
+#styles input{accent-color:var(--acc);width:17px;height:17px;margin:0}
+#styles small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+#imagery{position:fixed;inset:0;width:100%;height:100%;transform-origin:0 0;pointer-events:none}
+body.satellite{background:#0f1d36}
+#satStatus{position:fixed;bottom:50px;left:50%;transform:translateX(-50%);z-index:6;max-width:86vw;padding:8px 12px;color:#fff;background:#102031e8;border-radius:9px;font-size:13px}
+#satStatus button{color:white;border:0;background:none;text-decoration:underline;cursor:pointer}
+#credits{display:none;position:fixed;right:0;bottom:0;z-index:5;background:#101b29dc;color:white;padding:4px 8px;font-size:11px;max-width:100vw}
+#credits a{color:white;font-weight:600}body.satellite #credits{display:block}body.satellite #src{display:none}
+#streamFind{margin:0 0 5px 31px}#streamQuery{box-sizing:border-box;width:100%;padding:8px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
+#streamResults{max-height:175px;overflow:auto;font-size:13px}#streamResults button{display:block;text-align:left;cursor:pointer;border:0;background:none;color:var(--ink);font:inherit;padding:9px 4px;border-bottom:1px solid var(--line);width:100%}#streamResults button:hover{color:var(--acc)}
+#regional{margin:0 0 5px 31px}#regionQuery{box-sizing:border-box;width:100%;padding:8px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
+#regionResults{max-height:175px;overflow:auto;font-size:13px}#regionResults button{display:block;text-align:left;cursor:pointer;border:0;background:none;color:var(--ink);font:inherit;padding:9px 4px;border-bottom:1px solid var(--line);width:100%}#regionResults button:hover{color:var(--acc)}
+#regionNote{font-size:12px;margin:6px 0}#regionResults button:disabled{opacity:.65;cursor:default}</style>
+</head>
+<body>
+<style>
+
+#probe{position:absolute;width:0;height:0;overflow:hidden}
+:root{--selfill:light-dark(rgba(26,115,232,.16),rgba(124,172,248,.22));--hov:light-dark(rgba(26,115,232,.10),rgba(124,172,248,.14));--off:light-dark(#d9dde2,#19202a);--lcty:light-dark(#4c3a6b,#d6c8ef)}
+</style>
+<style>
+#top{position:fixed;top:14px;left:14px;width:min(320px,calc(100vw - 28px));display:grid;gap:10px;z-index:5}
+#selw{position:relative}
+#selb{width:100%;height:48px;border:0;border-radius:24px;padding:0 44px 0 48px;font-size:16px;font-weight:500;background:var(--panel);box-shadow:var(--shadow);cursor:pointer;outline:none;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#selb:focus-visible{box-shadow:var(--shadow),0 0 0 2px var(--acc)}
+#selb small{color:var(--mute);font-weight:400}
+#selp{position:absolute;top:54px;left:0;right:0;z-index:8;padding:6px 0;display:flex;flex-direction:column;max-height:min(70vh,520px)}
+#selp[hidden]{display:none}
+.selh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px 8px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+.selh div{display:flex;gap:4px}
+.selh button{border:0;background:none;color:var(--acc);font-size:14px;font-weight:600;padding:0 10px;min-height:36px;border-radius:18px;cursor:pointer}
+.selh button:hover{background:light-dark(#eef3fd,#243145)}
+#sell{list-style:none;margin:0;padding:4px 0;overflow:auto}
+#sell label{display:flex;align-items:center;gap:12px;padding:0 16px;min-height:40px;cursor:pointer;font-size:15px}
+#sell label:hover{background:light-dark(#f1f3f4,#252d39)}
+#sell input{width:18px;height:18px;margin:0;accent-color:var(--acc);flex:none}
+#sell .ab{margin-left:auto;color:var(--mute);font-size:12px}
+.land.off{fill:light-dark(#d9dde2,#19202a)}
+.ls.off{opacity:.4}
+#selw .pin{position:absolute;left:16px;top:14px;width:20px;height:20px;fill:var(--acc);pointer-events:none}
+#selw .chev{position:absolute;right:16px;top:14px;width:20px;height:20px;fill:var(--mute);pointer-events:none}
+#lay{padding:14px 16px 8px}
+#lay h2{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--mute)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;user-select:none}
+.sw span{display:flex;align-items:center;gap:10px}
+.sw i{width:22px;height:0;border-top:3px solid var(--k)}
+.sw input{appearance:none;width:40px;height:24px;border-radius:12px;background:light-dark(#c8ccd2,#465263);position:relative;cursor:pointer;transition:background .18s;margin:0;flex:none}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .18s}
+.sw input:checked{background:var(--acc)}
+.sw input:checked::after{transform:translateX(16px)}
+.sw input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sw.off{opacity:.45;pointer-events:none}
+.sub{margin:0 0 0 32px}
+:root{--hi:light-dark(#2563d9,#6f9cf2);--ht:light-dark(#178a4a,#3fbf75);--hu:light-dark(#d23a2c,#f0705f);--hs:light-dark(#e09a1a,#e8b04a);--hcase:light-dark(rgba(255,255,255,.95),#0f141b);--rcase:light-dark(#2a2f36,#e8ecf1);--thl:light-dark(rgba(26,115,232,.13),rgba(124,172,248,.16))}
+#infra{margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+#infra h2 small{font-weight:400;margin-left:4px}
+#infra .need{margin:2px 0 8px;font-size:13px;color:var(--mute)}
+#natf{margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}#wsub .sw{min-height:40px;font-size:15px}#wsub.off{opacity:.45}
+.sw i.kw{height:8px;background:linear-gradient(var(--water) 0 50%,var(--river) 50%)}
+:root{--water:light-dark(#b6d8ee,#1b3953);--river:light-dark(#4f97d1,#4b8fc8);--wlab:light-dark(#2368a2,#8cc3ee)}
+#infra .gh{margin:8px 0 0 22px;font-size:12px;font-weight:600;color:var(--mute)}
+#infra .lc.hide{display:none}#infra .tg{font-weight:500}
+#rsub .grp{margin-left:22px;min-height:38px;font-size:13px;font-weight:600;color:var(--mute)}#rsub .grp input{transform:scale(.85)}
+.c1i{background:var(--dash),linear-gradient(90deg,#f26722 0 17%,#e8b300 17% 34%,#3a74d6 34% 50%,#5a5f6a 50% 67%,#d71920 67% 84%,#b5179e 84%)!important}
+#rsub .dis{min-height:40px;font-size:15px}#rsub .dis .nm{font-size:15px}
+#c1sub .sw.sub{margin-left:46px;min-height:36px;font-size:14px}#c1sub .nm{white-space:normal;max-width:170px}#c1sub.off{opacity:.45}
+#stsys .sh{margin:6px 0 0 22px;font-size:13px;font-weight:600;color:var(--ink)}
+#stsys .sw.sub{margin-left:34px}#rnat.off,#stsys.off{opacity:.45}
+#stsys .ty{display:block;font-size:11px;color:var(--mute);font-weight:500}
+#stsys .sw .nm{white-space:normal;max-width:190px}
+.dis{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;min-height:44px;cursor:pointer;flex:1;text-align:left}
+.dis svg{width:20px;height:20px;fill:var(--mute);transition:transform .18s;margin-left:2px}.dis[aria-expanded=true] svg{transform:rotate(180deg)}
+.dis:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+.sw i.ico{height:6px;border:0;border-radius:3px}
+.sw i.kd{height:8px;background:light-dark(#fff,#65717f);box-shadow:0 0 0 1.5px light-dark(#8d949e,#8492a3)}.sw[hidden]{display:none}
+.sw i.kh{height:8px;background:linear-gradient(var(--hi) 0 25%,var(--ht) 25% 50%,var(--hu) 50% 75%,var(--hs) 75%)}
+.sw i.ki{background:var(--hi)}.sw i.kt{background:var(--ht)}.sw i.ku{background:var(--hu);height:5px}.sw i.ks{background:var(--hs);height:4px}
+.ir,.ro{height:6px!important;box-shadow:0 0 0 1.5px var(--rcase);--dash:repeating-linear-gradient(90deg,#fff 0 4px,transparent 4px 8px) center/100% 2px no-repeat}
+.ir{background:var(--dash),linear-gradient(90deg,#EF3E42 0 25%,#00A94F 25% 50%,#00A4E4 50% 75%,#FAA634 75%)}
+.ro{background:var(--dash),var(--k)}
+.sw i.ir.big{height:8px!important}
+#rsub .sw,#hsub .sw{min-height:40px;font-size:15px}#hsub.off,#rsub.off{opacity:.45}
+#rsub .sub{margin-left:22px}#rsub .sw{font-size:14px;padding:3px 0}#rsub .sw>span{align-items:flex-start}#rsub .sw i.ico{margin-top:7px;flex:none}
+.sw .nm{display:block;line-height:1.3;white-space:nowrap}.nm small{font-size:11px;color:var(--mute);font-weight:500;margin-left:2px}
+#lay{max-height:calc(100vh - 90px);overflow:auto;padding-top:6px}
+#layt{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;border:0;background:none;padding:0;cursor:pointer;font-size:15px;font-weight:600;text-align:left}
+#layt .li{width:20px;height:20px;fill:var(--acc);flex:none}#layt span{flex:none}
+#layt small{color:var(--mute);font-weight:400;font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#layt .lc2{width:22px;height:22px;fill:var(--mute);flex:none;transition:transform .18s}
+#layt[aria-expanded=false] .lc2{transform:rotate(180deg)}
+#layt:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+#lay.min{justify-self:start;padding:4px 14px;border-radius:22px}#lay.min #layb{display:none}#lay.min #layt{min-height:36px}
+#layb{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}
+#hint{margin:2px 0 6px;font-size:13px;color:var(--mute);display:none}
+</style>
+<div id="map" role="region" aria-label="Map of the United States"></div>
+<style>
+#map{position:fixed!important;inset:0}.maplibregl-canvas:focus-visible{outline:2px solid var(--acc);outline-offset:-3px}
+#find{padding:4px 6px}#q{width:100%;border:0;background:none;outline:none;font-size:16px;padding:8px 10px;min-height:40px;border-radius:8px}#q:focus-visible{box-shadow:0 0 0 2px var(--acc)}
+#res{max-height:min(44vh,340px);overflow:auto;font-size:14px;color:var(--mute)}#res:not(:empty){padding:6px 8px;border-top:1px solid var(--line)}
+#res button{display:block;width:100%;min-height:44px;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);padding:7px 2px;cursor:pointer;font-size:15px}#res button:last-child{border:0}#res button:hover{color:var(--acc)}#res small{display:block;color:var(--mute);font-size:12.5px}
+#lay{max-height:calc(100dvh - 150px)}@media(max-width:700px){#lay{max-height:calc(100dvh - 210px)}#src{max-height:2.9em;overflow:auto;right:0;left:0}}
+#lay.min{max-width:100%}#satStatus[hidden]{display:none}#tLw.off{pointer-events:none}
+#src{left:0;right:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:none!important;cursor:pointer}#src.open{white-space:normal}
+</style>
+<div id="top">
+  <div id="selw">
+    <svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+    <button id="selb" aria-haspopup="true" aria-expanded="false" aria-controls="selp">Select states</button>
+    <div id="selp" class="card" hidden role="group" aria-label="Choose states">
+      <div class="selh"><span id="selc">None selected</span><div><button id="selall">Select all</button><button id="selclr">Clear</button></div></div>
+      <ul id="sell"></ul>
+    </div>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+  </div>
+  <div id="find" class="card"><input id="q" type="search" autocomplete="off" aria-label="Search the map" placeholder="Search places and large lakes"><div id="res" aria-live="polite"></div></div>
+  <div id="lay" class="card" role="group" aria-label="Map layers">
+    <button id="layt" aria-expanded="true" aria-controls="layb"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8.5l10 5.5 10-5.5L12 3zm-7.6 9.3L2 13.6 12 19l10-5.4-2.4-1.3L12 16.4l-7.6-4.1z"/></svg><span>Layers</span><small id="laysum"></small><svg class="lc2" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5z"/></svg></button>
+    <div id="layb">
+    <details id="styles"><summary>Map style<span id="currentStyle">Classic</span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></summary>
+      <label><input type="radio" name="basemap" value="classic" checked><span>Classic<small>Offline map</small></span></label>
+      <label><input type="radio" name="basemap" value="esri"><span>Satellite<small id="note-esri">Esri World Imagery · Online</small></span></label>
+      <label><input type="radio" name="basemap" value="s2"><span>Sentinel-2<small id="note-s2">EOX cloudless 2016 · Online, wide view stored</small></span></label>
+    </details>
+        <h2 id="layh">Boundaries</h2>
+    <label class="sw"><span><i style="--k:var(--state)"></i>States</span><input type="checkbox" id="tState" role="switch" checked></label>
+    <label class="sw"><span><i style="--k:var(--cty)"></i>Counties</span><input type="checkbox" id="tC" role="switch"></label>
+    <label class="sw"><span><i style="--k:var(--twn)"></i>Towns</span><input type="checkbox" id="tT" role="switch"></label>
+    <p id="hint"></p>
+    <label class="sw sub" id="tLw"><span>Show labels</span><input type="checkbox" id="tL" role="switch" checked></label>
+    <div id="infra">
+    <h2>Infrastructure</h2>
+    <label class="sw" id="tDw"><span><i class="ico kd"></i>Roads</span><input type="checkbox" id="tD" role="switch"></label>
+    <p class="need" id="tDz" hidden>Local streets and names appear as you zoom in.</p>
+    <div class="sw"><button id="hx" class="dis" aria-expanded="false" aria-controls="hsub"><i class="ico kh"></i>Highways<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button><input type="checkbox" id="tH" role="switch" aria-label="Highways"></div>
+    <div id="hsub" hidden>
+      <p class="gh">Nationwide</p>
+      <label class="sw sub"><span><i class="ico ki"></i>Interstates</span><input type="checkbox" id="tHi" data-k="i" role="switch" checked></label>
+      <label class="sw sub"><span><i class="ico ku"></i>US routes</span><input type="checkbox" id="tHu" data-k="u" role="switch" checked></label>
+      <label class="sw sub"><span><i class="ico kt"></i>Toll roads &amp; parkways</span><input type="checkbox" id="tHt" data-k="t" role="switch" checked></label>
+      <label class="sw sub"><span><i class="ico ks"></i>State routes</span><input type="checkbox" id="tHs" data-k="s" role="switch" checked></label>
+      <label class="sw sub"><span>Route numbers</span><input type="checkbox" id="tN" role="switch"></label>
+    </div>
+    <div class="sw"><button id="rx" class="dis" aria-expanded="false" aria-controls="rsub"><i class="ico ir big"></i>Railroads<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button><input type="checkbox" id="tR" role="switch" aria-label="Railroads"></div>
+    <div id="rsub" hidden>
+      <label class="sw sub grp"><span>Nationwide</span><input type="checkbox" id="tRn" role="switch" checked></label>
+      <div id="rnat">
+      <label class="sw sub"><span><i class="ico ro" style="--k:#1d4f91"></i><span class="nm">Amtrak <small>intercity passenger</small></span></span><input type="checkbox" id="tRamtrak" data-o="amtrak" role="switch" checked></label>
+      <div class="sw sub"><button id="c1x" class="dis" aria-expanded="false" aria-controls="c1sub"><i class="ico ro c1i"></i><span class="nm">Class I freight</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button><input type="checkbox" id="tRclass1" data-o="class1" role="switch" checked aria-label="Class I freight"></div>
+      <div id="c1sub" hidden>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#f26722"></i><span class="nm">BNSF Railway</span></span><input type="checkbox" data-c1="BNSF" role="switch" checked></label>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#e8b300"></i><span class="nm">Union Pacific Railroad</span></span><input type="checkbox" data-c1="UP" role="switch" checked></label>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#3a74d6"></i><span class="nm">CSX Transportation</span></span><input type="checkbox" data-c1="CSXT" role="switch" checked></label>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#5a5f6a"></i><span class="nm">Norfolk Southern Railway</span></span><input type="checkbox" data-c1="NS" role="switch" checked></label>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#d71920"></i><span class="nm">Canadian National Railway</span></span><input type="checkbox" data-c1="CN" role="switch" checked></label>
+        <label class="sw sub"><span><i class="ico ro" style="--k:#b5179e"></i><span class="nm">Canadian Pacific<br>Kansas City <small>CPKC</small></span></span><input type="checkbox" data-c1="CPKC" role="switch" checked></label>
+      </div>
+      </div>
+      <label class="sw sub grp"><span>State specific</span><input type="checkbox" id="tRs" role="switch" checked></label>
+      <div id="stsys"></div>
+    </div>
+    <p class="need" id="locnote">Select a state to see its own rail systems: commuter rail, subways, light rail and short-line freight.</p>
+    </div>
+    <div id="natf">
+    <h2>Natural features</h2>
+    <div class="sw"><button id="wx" class="dis" aria-expanded="false" aria-controls="wsub"><i class="ico kw"></i>Hydrography<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button><input type="checkbox" id="tW" role="switch" aria-label="Hydrography"></div>
+    <div id="wsub" hidden>
+      <label class="sw sub"><span><i class="ico" style="background:var(--river);height:3px"></i>Rivers &amp; streams</span><input type="checkbox" data-w="r" role="switch"></label>
+      <label class="sw sub"><span><i class="ico" style="background:var(--water);height:12px;width:22px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--river)"></i>Lakes</span><input type="checkbox" data-w="l" role="switch" checked></label>
+      <label class="sw sub"><span><i class="ico" style="background:var(--water);height:12px;width:22px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--river)"></i>Reservoirs</span><input type="checkbox" data-w="res" role="switch" checked></label>
+      <label class="sw sub"><span><i class="ico" style="background:var(--water);height:12px;width:22px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--river)"></i>Ponds</span><input type="checkbox" data-w="pond" role="switch" checked></label>
+      <div id="markerBox" hidden>
+        <label class="sw sub"><span><i class="ico" style="border:2px solid var(--river);border-radius:50%;width:9px;height:9px;background:var(--river)"></i><span id="markerTitle">Water markers</span></span><input type="checkbox" data-w="p" role="switch" checked></label>
+        <div id="markerOptions">
+          <div class="markerKey"><b>●</b> Mapped outline &nbsp; <b>○</b> Name only</div>
+          <div id="markerStates"></div>
+        </div>
+      </div>
+      <label class="sw sub"><span><i class="ico" style="background:linear-gradient(90deg,var(--water) 50%,var(--land) 50%);height:12px;width:22px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--state)"></i>Coastline &amp; bays</span><input type="checkbox" data-w="o" role="switch" checked></label>
+    </div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<style>
+#zoom{position:fixed;right:14px;bottom:28px;display:grid;overflow:hidden;z-index:5}
+#zoom button{width:44px;height:44px;border:0;background:none;cursor:pointer;font-size:22px;line-height:1;display:grid;place-items:center}
+#zoom button+button{border-top:1px solid var(--line)}
+#zoom button:hover{background:light-dark(#f1f3f4,#252d39)}
+#zoom button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+#scale{position:fixed;right:70px;bottom:30px;font-size:12px;color:var(--ink);z-index:4;text-align:center;padding:2px 6px;background:light-dark(rgba(255,255,255,.7),rgba(20,26,34,.7));border-radius:4px}
+#scale b{display:block;height:6px;border:2px solid var(--ink);border-top:0;margin-top:2px}
+#tip{position:fixed;pointer-events:none;padding:6px 10px;font-size:13px;border-radius:8px;z-index:6;display:none;white-space:nowrap}
+#tip small{color:var(--mute);display:block}
+#info{position:fixed;left:14px;bottom:28px;width:min(320px,calc(100vw - 100px));padding:16px 18px;z-index:5;display:none;max-height:min(62vh,560px);overflow:auto}
+@media(min-width:901px){#info{left:auto;right:14px;top:14px;bottom:auto;max-height:calc(100vh - 150px)}}
+#info h3{margin:0 40px 2px 0;font-size:20px;line-height:1.2}
+#info p{margin:0 0 10px;color:var(--mute);font-size:14px}
+#info dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:14px}
+#info dt{color:var(--mute)}#info dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#info .water-start{border-top:1px solid var(--line);margin-top:5px;padding-top:9px}#info .note{margin:10px 0 0;font-size:13px}
+#info details{margin-top:10px;font-size:14px}#info summary{cursor:pointer;color:var(--acc);min-height:32px;display:flex;align-items:center}
+#info .tl{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:6px}#info .tl b{display:block;font-weight:600}#info .tl span{color:var(--mute)}
+#info .sw2{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+#info .x{position:absolute;right:6px;top:6px;width:40px;height:40px;border:0;background:none;font-size:20px;cursor:pointer;color:var(--mute);border-radius:20px}
+#info .go{margin-top:12px;border:1px solid var(--line);background:none;border-radius:18px;padding:8px 14px;font-size:14px;color:var(--acc);cursor:pointer;min-height:40px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:15px;color:var(--mute);z-index:3}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:8px 14px;font-size:14px;z-index:6;display:none;white-space:nowrap}
+#src{position:fixed;right:0;bottom:0;font-size:11px;padding:2px 8px;background:light-dark(rgba(255,255,255,.75),rgba(20,26,34,.75));color:var(--mute);z-index:4}
+@media(max-width:600px){#info{left:10px;right:10px;width:auto;bottom:88px}#top{top:10px;left:10px;width:calc(100vw - 20px)}#scale{right:66px}#src{font-size:10px}#toast{bottom:90px}}
+</style>
+<div id="load">Loading map…</div>
+<div id="zoom" class="card"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zr" aria-label="Show all states" title="Show all states"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div>
+<div id="scale"><span></span><b></b></div>
+<div id="tip" class="card"></div>
+<div id="info" class="card" role="region" aria-live="polite"></div>
+<div id="toast" class="card" role="status"></div>
+<div id="satStatus" role="status" hidden></div>
+<div id="credits"><span id="cr-esri" hidden><a target="_blank" rel="noopener" href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9">Powered by Esri</a> · World Imagery © <span id="providers">Esri, Vantor, Earthstar Geographics and the GIS User Community</span> · </span><a target="_blank" rel="noopener" href="https://cloudless.eox.at">EOxCloudless</a> by <a target="_blank" rel="noopener" href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 &amp; 2017), <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></div>
+<div id="src">Boundaries: US Census Bureau 2022, 2024 · Population: Census 2023 estimates · Roads: <a href="https://openfreemap.org" style="color:inherit" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" style="color:inherit" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" style="color:inherit" target="_blank" rel="noopener">OpenStreetMap</a> · Highways: Census TIGER/Line 2025, OpenStreetMap (NJ), US DOT · Amtrak &amp; rail: US DOT / FRA · Transit: National Transit Map · Water: USGS NHDPlus V2.1 &amp; NHD High Resolution, USGS GNIS &amp; 3DHP, Census TIGER/Line, regional hydrography, <a href="https://www.openstreetmap.org/copyright" style="color:inherit" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>, Natural Earth · NJ: Census TIGER 2024 &amp; 2025, NJDEP Stream Network 2020, NJDEP Waterbody 2020, NJDEP Fish &amp; Wildlife, NJDOT, NJ Transit · PA: PennDOT</div>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
