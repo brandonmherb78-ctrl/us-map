@@ -235,6 +235,8 @@ const EMPTY={type:'FeatureCollection',features:[]};let spot=EMPTY,strand=EMPTY,f
 // ---- Visibility and filters
 const sysOn=id=>st.sys[id]!==false,shOn=s=>st.short[s]!==false
 const waterKinds=()=>[...(st.wk.l?['lake']:[]),...(st.wk.res?['res']:[]),...(st.wk.pond?['pond']:[]),...(st.wk.r?['river','complex']:[]),...(st.wk.o?['bay','estuary','sea']:[])]
+// The Great Lakes are stored in county pieces with straight cuts, so their own shoreline is highlighted instead, and imagery shows the water itself
+const LAKES=['Lake Superior','Lake Michigan','Lake Huron','Lake Erie','Lake Ontario'],GREAT=['all',oneOf('n',LAKES),['>',['coalesce',G('km'),0],1000]],great=h=>h?.kind==='water'&&LAKES.includes(h.p.n)&&h.p.km>1000
 const OPEN=new Set(['bay','estuary','sea'])
 const anyLake=()=>st.wk.l||st.wk.res||st.wk.pond
 function refresh(){
@@ -244,7 +246,7 @@ function refresh(){
   const put=(id,v,f)=>{show(id,v);if(v&&f)map.setFilter(id,f)},tone=(id,k,v)=>{if(JSON.stringify(map.getPaintProperty(id,k))!==JSON.stringify(v))map.setPaintProperty(id,k,v)}
   put('mask-off',one,['!',oneOf('s',ids)]);show('states-off',one&&st.states);show('mask-out',one&&!satellite);show('states',st.states)
   const ocean=st.w&&st.wk.o&&!satellite;show('sea',!satellite);show('sea-o',ocean);show('sea-l',st.w&&st.wk.l&&!satellite&&!one);show('mask-o',ocean&&one)
-  const kinds=waterKinds().filter(k=>!satellite||k!=='sea'),W=st.w&&kinds.length;put('w-fill',W,all(oneOf('t',kinds),...S));put('w-line',W,all(oneOf('t',kinds.filter(k=>!OPEN.has(k))),...S))
+  const kinds=waterKinds().filter(k=>!satellite||k!=='sea'),W=st.w&&kinds.length;put('w-fill',W,all(oneOf('t',kinds),...S));put('w-line',W,all(oneOf('t',kinds.filter(k=>!OPEN.has(k))),['!',GREAT],...S));tone('w-fill','fill-color',satellite?['case',GREAT,'rgba(0,0,0,0)',pal().water]:pal().water)
   const shoreOn=st.w&&st.wk.o;for(const x of ['coast','coast-glow'])put(x,shoreOn,all(...S));show('l-sea',shoreOn&&st.l&&!one)
   put('l-water',W,all(oneOf('t',kinds.filter(k=>k!=='river')),...S))
   const r=st.w&&st.wk.r
@@ -316,7 +318,7 @@ function hover(h){
   if(hover.k==='road'){asking++;clearTimeout(resting);shown=null}
   const k=h?same(h):'';if(k===hover.k)return;hover.k=k
   mark(hovered,'hov',false);hovered=h&&LAYER[h.kind]?{kind:h.kind,id:h.kind==='state'?+h.p.s:h.id}:null;mark(hovered,'hov',true)
-  let fs=[];if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[h.f.layer.id]});fs=q.filter(f=>same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
+  let fs=[];if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[great(h)?'coast':h.f.layer.id]});fs=q.filter(f=>great(h)?f.properties.n===h.p.n:same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
   map.getSource('hov')?.setData(fs.length?{type:'FeatureCollection',features:fs}:EMPTY)
 }
 
@@ -391,7 +393,7 @@ const ZOOM={water:p=>p.t==='river'?'river':['bay','estuary','sea'].includes(p.t)
 function describe(h){
   const p=h.p,o={title:p.n,sub:'',rows:[],note:'',kind:h.kind,h}
   const pop=q=>[['Population (2023 est.)',q.p?fmt(q.p):'—'],['Land area',q.a!=null?(q.a<100?q.a.toFixed(1):fmt(Math.round(q.a)))+' sq mi':'—'],['Density',q.p&&q.a?fmt(Math.round(q.p/q.a))+' / sq mi':'—']]
-  if(h.kind==='water'){o.title=p.n||'Unnamed '+(TN[p.t]||'water').toLowerCase();o.sub=TN[p.t]+' · '+stateName(p.s);o.rows=[['Type',TN[p.t]||'Water'],['Surface area',area(p.km)]];if(p.g)o.rows.push(['GNIS',p.g]);o.note=p.src==='NWI'?'USFWS National Wetlands Inventory open water. The name is inferred from a GNIS point. The outline may show only part of the waterbody.':p.src==='Natural Earth'?'Generalized national outline.':'Source: '+(SRC[p.src]||p.src||'USGS NHD')+'. Area is approximate and can extend past the state line.'+(p.sp?' The name is inferred from a GNIS point inside an unnamed outline.':'');o.hl={water:['==',['id'],h.id]}}
+  if(h.kind==='water'){o.title=p.n||'Unnamed '+(TN[p.t]||'water').toLowerCase();o.sub=TN[p.t]+' · '+stateName(p.s);o.rows=[['Type',TN[p.t]||'Water'],['Surface area',area(p.km)]];if(p.g)o.rows.push(['GNIS',p.g]);o.note=p.src==='NWI'?'USFWS National Wetlands Inventory open water. The name is inferred from a GNIS point. The outline may show only part of the waterbody.':p.src==='Natural Earth'?'Generalized national outline.':'Source: '+(SRC[p.src]||p.src||'USGS NHD')+'. Area is approximate and can extend past the state line.'+(p.sp?' The name is inferred from a GNIS point inside an unnamed outline.':'');o.hl=great(h)?(o.sub='One of the Great Lakes',{coast:['==',G('n'),p.n]}):{water:['==',['id'],h.id]}}
   else if(h.kind==='coast'){const mi=arch.shore.miles[p.s],lake=p.k==='l';o.sub=SHORE[p.k]+' · '+stateName(p.s);o.rows=[['Shore of',stateName(p.s)]];if(p.n==='Gulf of America')o.rows.push(['Also called','Gulf of Mexico']);if(mi)o.rows.push(['All '+stateName(p.s)+' shoreline',fmt(mi)+' mi'])
     o.note='Shoreline: US Census Bureau. Water names: USGS and Natural Earth. Length: NOAA, for the whole state, following every bay, island and tidal river.';o.hl={coast:['all',['==',G('n'),p.n],['==',G('s'),p.s]]};o.box=arch.shore.box[p.s+'|'+p.n]}
   else if(h.kind==='pin'){o.sub='Name location · '+(p.l?'mapped shoreline':'shoreline unverified');o.rows=[['Type',TN[p.t]],['State',stateName(p.s)]];o.note='Source: '+(SRC[p.src]||p.src)+(p.ref?' '+p.ref:'')+(p.l?'':'. This marks a recorded name. It is not a verified outline.')}
