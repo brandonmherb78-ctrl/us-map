@@ -515,9 +515,12 @@ async function route(o){
 }
 
 // ---- States
-const pad=()=>innerWidth<700?{top:Math.round($('top').getBoundingClientRect().bottom)+10,bottom:40,left:12,right:20}:{top:24,bottom:40,left:350,right:innerWidth>900&&$('info').style.display==='block'?350:80}
+// On a phone the free area starts under the folded Layers button, whether or not a menu is open over the map right now
+const pad=()=>innerWidth<700?{top:Math.round(Math.min($('top').getBoundingClientRect().top+['selb','q','layt'].reduce((t,i)=>t+$(i).getBoundingClientRect().height+10,10),innerHeight*.4)),bottom:40,left:12,right:20}:{top:24,bottom:40,left:350,right:innerWidth>900&&$('info').style.display==='block'?350:80}
 function frame(b){map.fitBounds(b,{padding:pad(),duration:750,maxZoom:15.5})}
-function fit(ids){const b=ids.map(s=>SN[s].b);map.fitBounds(b.length?[Math.min(...b.map(x=>x[0])),Math.min(...b.map(x=>x[1])),Math.max(...b.map(x=>x[2])),Math.max(...b.map(x=>x[3]))]:[-125,24.3,-66.5,49.6],{padding:pad(),duration:700,maxZoom:11})}
+// The opening view stays centered when the screen size changes, until the map is first used
+let used=false
+function fit(ids){used=ids.length>0;const b=ids.map(s=>SN[s].b);map.fitBounds(b.length?[Math.min(...b.map(x=>x[0])),Math.min(...b.map(x=>x[1])),Math.max(...b.map(x=>x[2])),Math.max(...b.map(x=>x[3]))]:[-125,24.3,-66.5,49.6],{padding:pad(),duration:700,maxZoom:11})}
 function pick(s,on){if(picked)card(null);if(on)sel.add(s);else sel.delete(s);selected(on)}
 function selected(zoom=true){
   const ids=[...sel].sort((a,b)=>stateName(a).localeCompare(stateName(b)))
@@ -560,7 +563,7 @@ async function go(r,s){
   if(k==='b'){card(describe({kind:'state',p:{s}}));fit([s]);return}
   if('lrpx'.includes(k)&&!st.w||k==='s'&&!(st.w&&st.wk.r)){st.w=true;$('tW').checked=true;if(k==='s'){st.wk.r=true;document.querySelector('[data-w=r]').checked=true}open('wx','wsub',true);refresh();summary()}
   if(k==='c'&&!st.c){st.c=$('tC').checked=true;refresh();summary()}if(k==='t'&&!st.t){st.t=$('tT').checked=true;refresh();summary()}
-  map.flyTo({center:[x,y],zoom:Math.max(z,k==='s'?12:0),duration:900,padding:innerWidth<700?{top:60,bottom:160,left:0,right:0}:{top:0,bottom:0,left:320,right:0}})
+  map.flyTo({center:[x,y],zoom:Math.max(z,k==='s'?12:0),duration:900,offset:innerWidth<700?[0,-50]:[160,0]}) // an offset, because padding would stay on and shift every later view
   const o={title:'lrpxs'.includes(k)?flip(n):n,sub:KIND[k]+' · '+[k==='c'?'':ex,stateName(s)].filter(Boolean).join(', '),rows:[],st:s,at:[x,y]}
   if(k==='s'){o.kind='flow';o.gnis=id;o.rows=[['GNIS',id]];o.hl={reach:['==',G('g'),id],river:['all',['==',G('n'),n],['==',G('s'),s]]}}
   else if('lrp'.includes(k)&&id){o.kind='water';o.hl={water:['==',['id'],id]}}
@@ -696,6 +699,8 @@ async function start(){
   maplibregl.addProtocol('us-font',async req=>{const [,f,r]=req.url.match(/^us-font:\/\/([^/]+)\/([\d-]+)/),ok=['0-255','256-511','512-767','8192-8447'].includes(r);return {data:ok?(await font(decodeURIComponent(f).replace(/ /g,'-')+'-'+r)).slice(0):new ArrayBuffer(0)}})
   map=new maplibregl.Map({container:'map',style:style(),bounds:[-125,24.3,-66.5,49.6],fitBoundsOptions:{padding:pad()},minZoom:2,maxZoom:18,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,fadeDuration:0,maxTileCacheSize:phone?24:80,pixelRatio:Math.min(devicePixelRatio||1,2),cancelPendingTileRequestsWhileZooming:true})
   load('tiles/border.json').then(g=>{foreign=JSON.parse(new TextDecoder().decode(g.b));map.getSource('abroad')?.setData(foreign)}).catch(e=>console.warn(e.message));map.touchZoomRotate.disableRotation();map.keyboard.disableRotation()
+  for(const k of ['pointerdown','wheel','keydown'])addEventListener(k,()=>used=true,{capture:true,passive:true})
+  map.on('resize',()=>{if(!used)map.fitBounds([-125,24.3,-66.5,49.6],{padding:pad(),duration:0})})
   controls()
   map.on('style.load',()=>{judged.clear();away.clear();awayFor='';icons();refresh();scale()})
   map.once('load',()=>{(async()=>{const M=2**20;await src.admin.hold(phone?1.7*M:2.7*M);await src.coast.hold(phone?8e5:16e5);await src.overview.hold(1e9);await src.base.hold(phone?1.3*M:3.6*M)})().catch(e=>console.warn(e.message));$('load').remove();for(const f of [...BOLD,...MED,...ITA])font(f+'-0-255').catch(()=>{})})

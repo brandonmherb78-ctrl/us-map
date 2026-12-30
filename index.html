@@ -239,6 +239,8 @@ body.satellite{background:#0f1d36}
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:8px 14px;font-size:14px;z-index:6;display:none;white-space:nowrap}
 #src{position:fixed;right:0;bottom:0;font-size:11px;padding:2px 8px;background:light-dark(rgba(255,255,255,.75),rgba(20,26,34,.75));color:var(--mute);z-index:4}
 @media(max-width:600px){#info{left:10px;right:10px;width:auto;bottom:88px}#top{top:10px;left:10px;width:calc(100vw - 20px)}#scale{right:66px}#src{font-size:10px}#toast{bottom:90px}}
+/* On a phone the open Layers menu reaches the zoom buttons, so they step aside */
+@media(max-width:700px){body:has(#lay:not(.min)) :is(#zoom,#scale){display:none}}
 </style>
 <div id="load">Loading map…</div>
 <div id="zoom" class="card"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zr" aria-label="Show all states" title="Show all states"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div>
@@ -251,6 +253,6 @@ body.satellite{background:#0f1d36}
 <div id="src">Boundaries: US Census Bureau 2022, 2024 · Population: Census 2023 estimates · Roads and close-up water: <a href="https://openfreemap.org" style="color:inherit" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" style="color:inherit" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" style="color:inherit" target="_blank" rel="noopener">OpenStreetMap</a> · Highways: Census TIGER/Line 2025, OpenStreetMap (NJ), US DOT · Amtrak &amp; rail: US DOT / FRA · Transit: National Transit Map · Water: USGS NHDPlus V2.1 &amp; NHD High Resolution, USGS GNIS &amp; 3DHP, Census TIGER/Line, regional hydrography, <a href="https://www.openstreetmap.org/copyright" style="color:inherit" target="_blank" rel="noopener">© OpenStreetMap contributors (ODbL)</a>, Natural Earth · NJ: Census TIGER 2024 &amp; 2025, NJDEP Stream Network 2020, NJDEP Waterbody 2020, NJDEP Fish &amp; Wildlife, NJDOT, NJ Transit · PA: PennDOT</div>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
-<script src="app.js?v=d6b73dad"></script>
+<script src="app.js?v=76417ba9"></script>
 </body>
 </html>
