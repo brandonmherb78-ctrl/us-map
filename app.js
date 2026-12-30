@@ -221,19 +221,19 @@ function style(){
   text('l-county','admin','places',G('n'),12.5,c.lcty,BOLD,{minzoom:4.8,layout:{'symbol-sort-key':['-',0,['coalesce',G('a'),0]]}})
   const full=min=>['case',oneOf('s',big(min)),G('n'),G('ab')];text('l-state','admin','places',['step',['zoom'],full(80000),2.6,full(36000),3.1,full(17000),3.7,full(8000),4.3,full(3000),5,full(800),6,G('n')],15,c.state,BOLD,{maxzoom:9,layout:{'text-padding':0,'symbol-sort-key':['-',0,['match',G('s'),...Object.keys(SN).flatMap(s=>[s,SN[s].a||0]),0]]}})
   const tiles=n=>({type:'vector',tiles:['us://'+n+'/{z}/{x}/{y}'],minzoom:arch[n].minzoom,maxzoom:arch[n].maxzoom,bounds:arch[n].bounds}),geo=data=>({type:'geojson',data})
-  const sources={streets:{type:'vector',url:ROADURL},strand:geo(strand),abroad:geo('tiles/border.json'),admin:tiles('admin'),base:tiles('base'),overview:tiles('overview'),nj:tiles('nj'),streams:tiles('streams'),spot:geo(spot),hov:geo(EMPTY)}
+  const sources={streets:{type:'vector',url:ROADURL},strand:geo(strand),abroad:geo(foreign),admin:tiles('admin'),base:tiles('base'),overview:tiles('overview'),nj:tiles('nj'),streams:tiles('streams'),spot:geo(spot),hov:geo(EMPTY)}
   if(satellite){for(const k in BACK){const [minzoom,maxzoom,bounds]=BACK[k];sources['back-'+k]={type:'raster',tileSize:256,minzoom,maxzoom,bounds,tiles:['us-sat://{z}/{x}/{y}']}}
     if(live)sources.live={type:'raster',tileSize:256,maxzoom:LIVE[mode].maxzoom,tiles:[LIVE[mode].url]}}
   return {version:8,glyphs:'us-font://{fontstack}/{range}',sources,layers:L}
 }
-const EMPTY={type:'FeatureCollection',features:[]};let spot=EMPTY,strand=EMPTY
+const EMPTY={type:'FeatureCollection',features:[]};let spot=EMPTY,strand=EMPTY,foreign=EMPTY
 
 // ---- Visibility and filters
 const sysOn=id=>st.sys[id]!==false,shOn=s=>st.short[s]!==false
 const waterKinds=()=>[...(st.wk.l?['lake']:[]),...(st.wk.res?['res']:[]),...(st.wk.pond?['pond']:[]),...(st.wk.r?['river','complex']:[]),...(st.wk.o?['bay','estuary','sea']:[])]
 const anyLake=()=>st.wk.l||st.wk.res||st.wk.pond
 function refresh(){
-  hint();if(!map?.getLayer('states'))return
+  hint();if(!map?.style?._loaded||!map.getLayer('states'))return // a rebuilt style calls this again when it is ready
   const ids=[...sel],one=ids.length>0&&ids.length<51,S=one?[oneOf('s',ids)]:[],all=(...a)=>['all',...a.filter(Boolean)]
   const show=(id,v)=>{const x=v?'visible':'none';if((map.getLayoutProperty(id,'visibility')||'visible')!==x)map.setLayoutProperty(id,'visibility',x)}
   const put=(id,v,f)=>{show(id,v);if(v&&f)map.setFilter(id,f)},tone=(id,k,v)=>{if(JSON.stringify(map.getPaintProperty(id,k))!==JSON.stringify(v))map.setPaintProperty(id,k,v)}
@@ -335,7 +335,7 @@ const detail=new Map()
 function detailTile(x,y){
   const k=x+'/'+y;let p=detail.get(k);if(p)return p
   const u=map.getSource('streets')?.tiles?.[0];if(!u)return Promise.resolve([])
-  p=fetch(u.replace('{z}',14).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.arrayBuffer():new ArrayBuffer(0)).then(b=>namedRoads(b,14,x,y).filter(r=>RC.includes(r.p.class)));p.catch(()=>detail.delete(k))
+  p=fetch(u.replace('{z}',14).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout(8000)}).then(r=>{if(r.ok)return r.arrayBuffer();if(r.status===404)return new ArrayBuffer(0);throw Error('names '+r.status)}).then(b=>namedRoads(b,14,x,y).filter(r=>RC.includes(r.p.class)));p.catch(()=>detail.delete(k))
   detail.set(k,p);while(detail.size>60)detail.delete(detail.keys().next().value);return p
 }
 const strips=g=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]
@@ -500,7 +500,7 @@ function open(b,p,v){$(b).setAttribute('aria-expanded',v);$(p).hidden=!v}
 function panel(min){$('lay').classList.toggle('min',min);$('layt').setAttribute('aria-expanded',!min)}
 // Try the live source again when it is wanted and did not start
 function reach(v){const s=map?.getSource('streets');if(v&&s&&!s.vectorLayerIds)s.setUrl(ROADURL)}
-function setLive(v){clearTimeout(roadWait);roadWait=0;if(!v)roadWait=setTimeout(()=>map.getSource('streets')?.vectorLayerIds?setLive(true):reach(true),15000);if(v!==roadLive){roadLive=v;refresh()}}
+function setLive(v){clearTimeout(roadWait);roadWait=0;if(!v)roadWait=setTimeout(()=>{if(!map.getSource('streets')?.vectorLayerIds)reach(true);else if(lost.streets?.on)setLive(false);else setLive(true)},15000);if(v!==roadLive){roadLive=v;refresh()}}
 function hint(){$('tDz').hidden=!(st.d&&map&&map.getZoom()<12.5);const h=$('hint'),t=st.t&&map&&map.getZoom()<7?'Towns appear as you zoom in to a state.':(st.c||st.t)&&!sel.size?'Click a state on the map or pick it from the list above to focus on its counties and towns.':'';h.textContent=t;h.style.display=t?'block':'none'}
 function summary(){$('laysum').textContent=[st.states&&'States',st.c&&'Counties',st.t&&'Towns',st.d&&'Roads',st.h&&'Highways',st.r&&'Railroads',st.w&&'Hydrography'].filter(Boolean).join(' · ')}
 function controls(){
@@ -576,6 +576,28 @@ const nap=(ms,signal)=>new Promise((yes,no)=>{const end=f=>()=>{clearTimeout(t);
 function trouble(me,status){waiting.add(me);if(notice)return;notice=true
   toast(status===0&&local?'The map program has stopped. Open USA Map again and this window will carry on.':status===0&&!navigator.onLine?'No internet connection. The map will carry on when it is back.':status===429||status===403?'The map website is limiting requests for a moment. The map will carry on by itself.':'Some map data is not loading. Trying again…',1e9)}
 function settled(me){if(waiting.delete(me)&&!waiting.size&&notice){notice=false;$('toast').style.display='none'}}
+// Roads and online imagery come straight from outside services. The map gives up on a piece that fails there, so the
+// missing pieces are noted, one of them is tried again with growing pauses, and once it answers the rest are reloaded.
+const lost={}
+const missing=id=>{const T=lost[id],m=map.style?.tileManagers||map.style?.sourceCaches,s=m?.[id];if(!T||!s)return null;if(!s.used)return T.last&&!T.gone.has(T.last.key)?[T.last]:null;return s.getIds().map(i=>s.getTileByID(i)).filter(t=>t?.state==='errored'&&!T.gone.has(t.tileID.canonical.key)).map(t=>t.tileID.canonical)}
+async function mend(id){
+  const T=lost[id];if(T.on)return;T.on=true
+  try{
+    for(;;){
+      await nap(Math.min(30000,2000*2**T.n));T.n++
+      if(!map.getSource(id)){return}
+      const c=missing(id)?.[0];if(!c){T.n=0;break}
+      const url=(map.getSource(id).tiles||[])[0]?.replace('{z}',c.z).replace('{x}',c.x).replace('{y}',c.y);if(!url)continue
+      const ok=await fetch(url,{signal:AbortSignal.timeout(20000)}).then(r=>{if(r.status===404||r.status===410)T.gone.add(c.key);return r.ok},()=>false);if(!ok)continue
+      T.last=null;const all=missing(id),m=(map.style.tileManagers||map.style.sourceCaches)[id]
+      if(all?.length){if(id==='live'){for(const i of m.getIds())if(m.getTileByID(i)?.state==='errored')m._reloadTile(i,'loading')}else map.refreshTiles(id,all.map(({z,x,y})=>({z,x,y})))}
+      if(id==='live')say('');else setLive(true)
+      T.healed=Date.now()
+    }
+  }finally{T.on=false}
+  if(id==='streets')setLive(true)
+}
+function mourn(id,tile){const T=lost[id]||={n:0,on:false,gone:new Set,healed:0};T.last=tile.tileID.canonical;if(!T.on)T.n=0;mend(id).catch(e=>console.warn(e.message))}
 async function insist(read,signal){
   const me={}
   try{for(let n=0;;n++){
@@ -596,14 +618,14 @@ async function start(){
   maplibregl.addProtocol('us-sat',(req,ctl)=>insist(()=>storedImage(req.url.slice(9)),ctl.signal))
   maplibregl.addProtocol('us-font',async req=>{const [,f,r]=req.url.match(/^us-font:\/\/([^/]+)\/([\d-]+)/),ok=['0-255','256-511','512-767','8192-8447'].includes(r);return {data:ok?(await font(decodeURIComponent(f).replace(/ /g,'-')+'-'+r)).slice(0):new ArrayBuffer(0)}})
   map=new maplibregl.Map({container:'map',style:style(),bounds:[-125,24.3,-66.5,49.6],fitBoundsOptions:{padding:pad()},minZoom:2,maxZoom:18,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,fadeDuration:0,maxTileCacheSize:phone?24:80,pixelRatio:Math.min(devicePixelRatio||1,2),cancelPendingTileRequestsWhileZooming:true})
-  map.touchZoomRotate.disableRotation();map.keyboard.disableRotation()
+  load('tiles/border.json').then(g=>{foreign=JSON.parse(new TextDecoder().decode(g.b));map.getSource('abroad')?.setData(foreign)}).catch(e=>console.warn(e.message));map.touchZoomRotate.disableRotation();map.keyboard.disableRotation()
   controls()
-  map.once('style.load',()=>{icons();refresh();scale()})
+  map.on('style.load',()=>{icons();refresh();scale()})
   map.once('load',()=>{(async()=>{const M=2**20;await src.admin.hold(phone?1.7*M:2.7*M);await src.overview.hold(1e9);await src.base.hold(phone?1.3*M:3.6*M)})().catch(e=>console.warn(e.message));$('load').remove();for(const f of [...BOLD,...MED,...ITA])font(f+'-0-255').catch(()=>{})})
   map.on('sourcedata',e=>{if(e.sourceId==='streets'&&!roadLive&&!roadWait&&map.getSource('streets')?.vectorLayerIds)setLive(true);else if(e.sourceId==='streets'&&e.sourceDataType==='metadata')setLive(true)})
   map.on('data',e=>{if(e.sourceId==='live'&&e.tile)gotImage=true})
   map.on('move',scale);map.on('moveend',hint)
-  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(st.d)toast('Roads could not load. They need an internet connection.')}else toast(e.error?.message?.includes(' 404')?'The map has been updated. Reload this page to carry on.':'Some map data could not load. Move the map to try again.',9000)})
+  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404&&e.tile)mourn('live',e.tile);if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(e.tile)mourn('streets',e.tile);if(st.d||st.h)toast(st.d?'Some roads did not load. Trying again…':'Showing the stored highways until the detailed ones load again.')}else toast(e.error?.message?.includes(' 404')?'The map has been updated. Reload this page to carry on.':'Some map data could not load. Move the map to try again.',9000)})
   for(const [t,k] of [[window,'online'],[window,'focus'],[document,'visibilitychange']])t.addEventListener(k,()=>{if(!document.hidden)for(const go of [...naps])go()})
   map.on('click',e=>{
     if(e.originalEvent.detail>1)return // second half of a double-click zoom
