@@ -5,8 +5,9 @@ const at=p=>new URL(p,document.baseURI).href
 const phone=matchMedia('(max-width:700px),(pointer:coarse)').matches
 
 // ---- Archive reader. Each archive is one PMTiles file cut into equal parts.
-// If the host answers byte ranges, only the needed bytes travel. Otherwise whole parts are read and a few are kept.
-const parts=new Map(),KEEP=phone?10:24;let ranged=null
+// It is read in blocks of 128 KB. Blocks are kept in memory, and on the website also in the browser's own storage,
+// so a place already seen needs no new request. The wide view is loaded once and never dropped.
+const local=/^(127\.|localhost)/.test(location.hostname),BLOCK=131072,ROOM=phone?160:480
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 async function get(url,opt,tries=3){
   for(let i=1;;i++){
@@ -17,31 +18,90 @@ async function get(url,opt,tries=3){
   }
 }
 const partName=(name,i)=>'tiles/'+name+'-'+String(i).padStart(3,'0')+'.bin'
-function wholePart(url){
-  let p=parts.get(url);parts.delete(url)
-  if(!p){p=get(url).then(r=>r.arrayBuffer());p.catch(()=>parts.delete(url))}
-  parts.set(url,p);while(parts.size>KEEP)parts.delete(parts.keys().next().value)
-  return p
+// One download, retried until it works. If the host refuses or the connection drops, everything waits behind a single
+// probe that asks again with growing pauses, because many separate retries would keep a request limit switched on.
+let gate=null
+async function attempt(url,opt){
+  try{
+    const r=await fetch(at(url),{...opt,signal:AbortSignal.timeout(60000)});if(r.ok)return {r,b:await r.arrayBuffer()}
+    if(r.status<500&&![403,408,425,429].includes(r.status))throw Object.assign(Error(url+' '+r.status),{fatal:true,status:r.status})
+    return {status:r.status,later:Math.min(120,+r.headers.get('retry-after')||0)}
+  }catch(e){if(e.fatal)throw e;return {status:0,later:0}}
 }
-async function piece(url,from,to){
-  if(ranged!==false&&!parts.has(url)){
-    const r=await get(url,{headers:{Range:'bytes='+from+'-'+(to-1)}}),b=await r.arrayBuffer()
-    if(r.status===206&&b.byteLength===to-from){ranged=true;return b}
-    if(r.status===200&&b.byteLength>=to){ranged=false;parts.set(url,Promise.resolve(b));return b.slice(from,to)}
-    ranged=false
+async function load(url,opt){
+  for(;;){
+    while(gate)await gate
+    let g=await attempt(url,opt);if(g.b)return g
+    if(gate)continue
+    let open;gate=new Promise(r=>open=r);const me={}
+    try{
+      for(let k=0;;k++){
+        if(k)trouble(me,g.status);await nap(Math.max(g.later*1000,Math.min(30000,1000*2**k)))
+        g=await attempt(url,opt);if(g.b)return g
+        if(k>1&&(await attempt('archives.json',{method:'HEAD',cache:'no-store'})).b)break // the host is fine, only this piece is not
+      }
+    }finally{gate=null;open();settled(me)}
+    await nap(15000)
   }
-  return (await wholePart(url)).slice(from,to)
+}
+// At most eight downloads at a time, newest request first
+const line=[];let busy=0
+function next(){while(busy<8&&line.length){const f=line.pop();busy++;f().finally(()=>{busy--;next()})}}
+const queued=f=>new Promise((yes,no)=>{line.push(()=>f().then(yes,no));next()})
+const blocks=new Map();let store=null,ranged=null
+const blockKey=(f,i,b)=>f.name+'|'+i+'|'+b
+function keep(k,e){blocks.delete(k);blocks.set(k,e);if(blocks.size>ROOM)for(const [q,o] of blocks){if(blocks.size<=ROOM)break;if(!o.pin&&o.done&&q!==k)blocks.delete(q)}return e}
+const storeKey=(f,i,b)=>at(partName(f.file,i)+'?v='+f.v+'&b='+b)
+// Reads blocks from..to of one part with a single request and files each of them
+async function fetchBlocks(f,i,from,to){
+  const len=Math.min(f.part,f.size-i*f.part),a=from*BLOCK,z=Math.min(len,(to+1)*BLOCK),url=partName(f.file,i)
+  const {r,b}=await load(url,{headers:{Range:'bytes='+a+'-'+(z-1)},cache:local?'default':'no-store'})
+  let off=0,first=from,last=to
+  if(r.status===206){ranged=true;if(b.byteLength!==z-a)throw Error(url+' came back short')}
+  else{if(b.byteLength!==len)throw Error(url+' came back short');if(ranged===null)ranged=false;off=a;if(!ranged){first=0;last=Math.ceil(len/BLOCK)-1;off=0}}
+  const out=[];for(let n=first;n<=last;n++){const p=off+(n-first)*BLOCK,d=b.slice(p,Math.min(p+BLOCK,off+(r.status===206||!ranged?b.byteLength:z-a)));out[n]=d;if(n<from||n>to)keep(blockKey(f,i,n),{p:Promise.resolve(d),refs:1,done:true})
+    if(store&&n>=from&&n<=to)store.put(storeKey(f,i,n),new Response(d)).catch(()=>{})}
+  return out
+}
+const whole=new Map()
+function block(f,i,b,signal){
+  const k=blockKey(f,i,b);let e=blocks.get(k)
+  if(!e){
+    e={refs:0,done:false};e.p=(async()=>{
+      await null // lets the caller register first
+      const s=store&&await store.match(storeKey(f,i,b)).then(r=>r&&r.arrayBuffer()).catch(()=>null);if(s&&s.byteLength===Math.min(BLOCK,f.part-b*BLOCK,f.size-i*f.part-b*BLOCK))return s
+      return queued(async()=>{
+        if(e.refs<=0)throw new DOMException('','AbortError')
+        if(ranged!==false)return (await fetchBlocks(f,i,b,b))[b]
+        const w=f.file+i;if(!whole.has(w)){const p=fetchBlocks(f,i,b,b);whole.set(w,p);p.finally(()=>whole.delete(w)).catch(()=>{})}
+        const got=await whole.get(w);return got[b]||(await fetchBlocks(f,i,b,b))[b]
+      })
+    })();e.p.then(()=>e.done=true,()=>{if(blocks.get(k)===e)blocks.delete(k)})
+  }
+  keep(k,e);e.refs++;signal?.addEventListener('abort',()=>e.refs--,{once:true});return e.p
 }
 class Parts{
-  constructor(name,info){this.name=name;this.file=info.file||name;this.size=info.size;this.part=info.part}
+  constructor(name,info){this.name=name;this.file=info.file||name;this.size=info.size;this.part=info.part;this.v=info.v||info.size}
   getKey(){return this.name}
-  async getBytes(offset,length){
+  async getBytes(offset,length,signal){
     const end=Math.min(this.size,offset+length),jobs=[]
-    for(let p=offset;p<end;){const i=Math.floor(p/this.part),q=Math.min(end,(i+1)*this.part);jobs.push(piece(partName(this.file,i),p-i*this.part,q-i*this.part));p=q}
-    const got=await Promise.all(jobs);if(got.length===1)return {data:got[0]}
-    const out=new Uint8Array(got.reduce((n,b)=>n+b.byteLength,0));let o=0;for(const b of got){out.set(new Uint8Array(b),o);o+=b.byteLength}
+    for(let p=offset;p<end;){const i=Math.floor(p/this.part),b=Math.floor((p-i*this.part)/BLOCK),base=i*this.part+b*BLOCK,q=Math.min(end,base+BLOCK,(i+1)*this.part),from=p-base,n=q-p;jobs.push(block(this,i,b,signal).then(d=>new Uint8Array(d,from,n)));p=q}
+    const got=await Promise.all(jobs),out=new Uint8Array(end-offset);let o=0;for(const d of got){out.set(d,o);o+=d.byteLength}
     return {data:out.buffer}
   }
+  // Loads the start of the archive, where the wide zoom levels are, and holds on to it
+  async hold(bytes){
+    const run=8;for(let i=0;i*this.part<Math.min(bytes,this.size);i++){const n=Math.ceil(Math.min(this.part,Math.min(bytes,this.size)-i*this.part)/BLOCK)
+      for(let b=0;b<n;b+=run){const last=Math.min(n,b+run)-1,need=[];for(let q=b;q<=last;q++){const k=blockKey(this,i,q),e=blocks.get(k);if(e){e.pin=true;e.refs++;continue}
+          const s=store&&await store.match(storeKey(this,i,q)).then(r=>r&&r.arrayBuffer()).catch(()=>null);if(s&&s.byteLength){keep(k,{p:Promise.resolve(s),refs:1,done:true,pin:true})}else need.push(q)}
+        if(need.length){const got=await fetchBlocks(this,i,need[0],need.at(-1));for(let q=need[0];q<=need.at(-1);q++)keep(blockKey(this,i,q),{p:Promise.resolve(got[q]),refs:1,done:true,pin:true})}}}
+  }
+  // Data that cannot be unpacked is thrown away everywhere, so the next try downloads it afresh
+  async drop(){for(const k of [...blocks.keys()])if(k.startsWith(this.name+'|'))blocks.delete(k);if(store)for(const r of await store.keys())if(r.url.includes('/'+this.file+'-'))await store.delete(r)}
+}
+async function openStore(){
+  if(local||!self.caches)return
+  try{const c=await caches.open('us-map-blocks'),k=await c.keys(),most=phone?500:1600;if(k.length>most)for(const r of k.slice(0,k.length-most/2))await c.delete(r);store=c}catch{}
 }
 const toast=(t,ms=4200)=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms)}
 
@@ -483,7 +543,7 @@ const NOTES={esri:'Not available on this page. Works in the PC version.',s2:'EOX
 addEventListener('securitypolicyviolation',e=>{for(const k in LIVE)if(e.blockedURI.includes(LIVE[k].host)){blocked[k]=true;$('note-'+k).textContent=NOTES[k]}})
 const reachable=k=>blocked[k]?Promise.resolve(false):fetch(LIVE[k].probe,{signal:AbortSignal.timeout(10000)}).then(r=>r.ok,()=>false)
 const BLANK=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmNgYGBgAAAABQABGWkDzwAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0))
-const backdrop=()=>back||=get('tiles/backdrop.bin').then(r=>r.arrayBuffer()).then(b=>{const n=new DataView(b).getUint32(0,true);return {b,at:4+n,index:JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n)))}}).catch(e=>{back=null;throw e})
+const backdrop=()=>back||=load('tiles/backdrop.bin').then(({b})=>{const n=new DataView(b).getUint32(0,true);return {b,at:4+n,index:JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n)))}}).catch(e=>{back=null;throw e})
 async function storedImage(key){const f=await backdrop(),t=f.index[key];return {data:t?f.b.slice(f.at+t[0],f.at+t[0]+t[1]):BLANK.slice().buffer}}
 function say(t,retry,ms){const e=$('satStatus');clearTimeout(say.t);e.hidden=!t;e.textContent=t||'';if(retry){const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>setStyle(retry);e.append(' ',b)}if(ms)say.t=setTimeout(()=>e.hidden=true,ms)}
 function useStyle(m,on){
@@ -513,33 +573,37 @@ function scale(){const y=map.getCenter().lat,m=40075016.7*Math.cos(y*Math.PI/180
 // ---- Recovery. A tile read that fails is tried again until it works or is no longer needed, so what is on screen stays there
 const waiting=new Set(),naps=new Set(),fonts=new Map();let notice=false
 const nap=(ms,signal)=>new Promise((yes,no)=>{const end=f=>()=>{clearTimeout(t);naps.delete(go);signal?.removeEventListener('abort',stop);f()},go=end(yes),stop=end(()=>no(new DOMException('','AbortError'))),t=setTimeout(go,ms);naps.add(go);signal?.addEventListener('abort',stop)})
+function trouble(me,status){waiting.add(me);if(notice)return;notice=true
+  toast(status===0&&local?'The map program has stopped. Open USA Map again and this window will carry on.':status===0&&!navigator.onLine?'No internet connection. The map will carry on when it is back.':status===429||status===403?'The map website is limiting requests for a moment. The map will carry on by itself.':'Some map data is not loading. Trying again…',1e9)}
+function settled(me){if(waiting.delete(me)&&!waiting.size&&notice){notice=false;$('toast').style.display='none'}}
 async function insist(read,signal){
   const me={}
   try{for(let n=0;;n++){
-    try{return await read()}catch(e){if(e.name==='AbortError'||e.fatal||signal?.aborted)throw e}
-    waiting.add(me);if(n>1&&!notice){notice=true;toast(/^(127\.|localhost)/.test(location.hostname)?'The map program has stopped. Open USA Map again and this window will carry on.':'Some map data is not loading. Trying again…',1e9)}
+    try{return await read()}catch(e){if(e.fatal||signal?.aborted)throw e}
+    if(n>1)trouble(me)
     await nap(Math.min(8000,500*2**n),signal)
-  }}finally{if(waiting.delete(me)&&!waiting.size&&notice){notice=false;$('toast').style.display='none'}}
+  }}finally{settled(me)}
 }
 // The archive reader keeps failed index reads in its cache, so drop that archive's entries after a failure
 function forget(c,name){for(const m of [c.cache,c.pendingFetches])for(const k of [...m.keys()])if(k===name||k.startsWith(name+'|'))m.delete(k)}
-function font(name){let p=fonts.get(name);if(!p){p=insist(()=>get('fonts/'+name+'.bin').then(r=>r.arrayBuffer()));fonts.set(name,p);p.catch(()=>fonts.delete(name))}return p}
+function font(name){let p=fonts.get(name);if(!p){p=load('fonts/'+name+'.bin').then(g=>g.b);fonts.set(name,p);p.catch(()=>fonts.delete(name))}return p}
 
 // ---- Start
 async function start(){
   arch=await get('archives.json').then(r=>r.json());SN=arch.states;SYS=arch.systems
-  const files={};for(const n of ['admin','base','overview','nj','streams'])files[n]=new pmtiles.PMTiles(new Parts(n,arch[n]),new pmtiles.SharedPromiseCache(phone?60:120))
-  maplibregl.addProtocol('us',async(req,ctl)=>{const [,n,z,x,y]=req.url.match(/^us:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/),t=await insist(()=>files[n].getZxy(+z,+x,+y,ctl.signal).catch(e=>{if(!ctl.signal.aborted)forget(files[n].cache,n);throw e}),ctl.signal);return {data:t?t.data:new ArrayBuffer(0)}})
+  await openStore();const files={},src={};for(const n of ['admin','base','overview','nj','streams'])files[n]=new pmtiles.PMTiles(src[n]=new Parts(n,arch[n]),new pmtiles.SharedPromiseCache(phone?60:120))
+  maplibregl.addProtocol('us',async(req,ctl)=>{const [,n,z,x,y]=req.url.match(/^us:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/),t=await insist(()=>files[n].getZxy(+z,+x,+y,ctl.signal).catch(async e=>{if(!ctl.signal.aborted&&e.name!=='AbortError'){forget(files[n].cache,n);if(!e.fatal)await src[n].drop()}throw e}),ctl.signal);return {data:t?t.data:new ArrayBuffer(0)}})
   maplibregl.addProtocol('us-sat',(req,ctl)=>insist(()=>storedImage(req.url.slice(9)),ctl.signal))
   maplibregl.addProtocol('us-font',async req=>{const [,f,r]=req.url.match(/^us-font:\/\/([^/]+)\/([\d-]+)/),ok=['0-255','256-511','512-767','8192-8447'].includes(r);return {data:ok?(await font(decodeURIComponent(f).replace(/ /g,'-')+'-'+r)).slice(0):new ArrayBuffer(0)}})
   map=new maplibregl.Map({container:'map',style:style(),bounds:[-125,24.3,-66.5,49.6],fitBoundsOptions:{padding:pad()},minZoom:2,maxZoom:18,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,fadeDuration:0,maxTileCacheSize:phone?24:80,pixelRatio:Math.min(devicePixelRatio||1,2),cancelPendingTileRequestsWhileZooming:true})
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation()
   controls()
-  map.once('load',()=>{icons();refresh();scale();$('load').remove();for(const f of [...BOLD,...MED,...ITA])font(f+'-0-255').catch(()=>{})})
+  map.once('style.load',()=>{icons();refresh();scale()})
+  map.once('load',()=>{(async()=>{const M=2**20;await src.admin.hold(phone?1.7*M:2.7*M);await src.overview.hold(1e9);await src.base.hold(phone?1.3*M:3.6*M)})().catch(e=>console.warn(e.message));$('load').remove();for(const f of [...BOLD,...MED,...ITA])font(f+'-0-255').catch(()=>{})})
   map.on('sourcedata',e=>{if(e.sourceId==='streets'&&!roadLive&&!roadWait&&map.getSource('streets')?.vectorLayerIds)setLive(true);else if(e.sourceId==='streets'&&e.sourceDataType==='metadata')setLive(true)})
   map.on('data',e=>{if(e.sourceId==='live'&&e.tile)gotImage=true})
   map.on('move',scale);map.on('moveend',hint)
-  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(st.d)toast('Roads could not load. They need an internet connection.')}else toast('Some map data could not load. Move the map to try again.')})
+  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(st.d)toast('Roads could not load. They need an internet connection.')}else toast(e.error?.message?.includes(' 404')?'The map has been updated. Reload this page to carry on.':'Some map data could not load. Move the map to try again.',9000)})
   for(const [t,k] of [[window,'online'],[window,'focus'],[document,'visibilitychange']])t.addEventListener(k,()=>{if(!document.hidden)for(const go of [...naps])go()})
   map.on('click',e=>{
     if(e.originalEvent.detail>1)return // second half of a double-click zoom
