@@ -165,6 +165,9 @@ function style(){
   line('towns','admin','towns',c.twn,.7,{minzoom:7})
   add('w-fill','fill','base','water',{paint:{'fill-color':c.water}})
   line('w-line','base','water',c.river,.55)
+  // Close up, lakes and rivers come from the live tiles that also carry the roads. The stored shapes serve the wide view and act as backup
+  add('wd-fill','fill','streets','water',{minzoom:WET,filter:NONE,paint:{'fill-color':c.water,'fill-opacity':['case',satellite?['boolean',['feature-state','great'],false]:false,0,['==',G('intermittent'),1],.45,1]}})
+  line('wd-line','streets','water',c.river,.55,{minzoom:WET,filter:NONE})
   line('rivers-lo','overview','rivers',c.river,['max',.6,['min',2.8,['-',3.4,['*',.42,G('z')]]]],{maxzoom:4.4,filter:['<=',G('z'),6]})
   const order=f=>['*',f,['match',G('o'),1,.6,2,.65,3,.7,4,.9,5,1.15,6,1.5,7,1.9,8,2.3,2.7]]
   line('rivers','base','rivers',c.river,zoomed(4.4,order(1),6,order(1.15),7,order(1.35)),{minzoom:4.4,maxzoom:10})
@@ -198,7 +201,7 @@ function style(){
     line('t-'+k+'-case'+x,src,ly,c.rcase,s?4.2:5.4,b);line('t-'+k+x,src,ly,col(k),s?2.4:3.4,b);line('t-'+k+'-tie'+x,src,ly,'#fff',1.2,{...b,paint:{'line-dasharray':s?[1.7,5]:[4.2,4.2]}})}
   for(const [x,src,z] of two){line('hl-line'+x,src,'roads',c.acc,7,{...z,filter:NONE,paint:{'line-opacity':.6}});line('hl-rail'+x,src,'rail',c.acc,7,{...z,filter:NONE,paint:{'line-opacity':.6}})}
   line('hl-river','base','rivers',c.acc,6,{maxzoom:10,filter:NONE,paint:{'line-opacity':.6}});line('hl-reach','streams','reach',c.acc,7,{minzoom:10,filter:NONE,paint:{'line-opacity':.55}});line('hl-nj','nj','nj',c.acc,7,{minzoom:10,filter:NONE,paint:{'line-opacity':.55}})
-  add('hl-water-fill','fill','base','water',{filter:NONE,paint:{'fill-color':c.acc,'fill-opacity':c.sel}});line('hl-water','base','water',c.acc,2.6,{filter:NONE})
+  add('hl-wet-fill','fill','streets','water',{minzoom:WET,filter:NONE,paint:{'fill-color':c.acc,'fill-opacity':c.sel}});line('hl-wet','streets','water',c.acc,2.6,{minzoom:WET,filter:NONE});add('hl-water-fill','fill','base','water',{filter:NONE,paint:{'fill-color':c.acc,'fill-opacity':c.sel}});line('hl-water','base','water',c.acc,2.6,{filter:NONE})
   line('hl-coast','coast','coast',c.acc,6,{filter:NONE,paint:{'line-opacity':.75}})
   // Names of features sit below the state mask, so names outside the selection stay hidden
   const along={'symbol-placement':'line','text-max-angle':60,'symbol-spacing':280}
@@ -237,6 +240,7 @@ const sysOn=id=>st.sys[id]!==false,shOn=s=>st.short[s]!==false
 const waterKinds=()=>[...(st.wk.l?['lake']:[]),...(st.wk.res?['res']:[]),...(st.wk.pond?['pond']:[]),...(st.wk.r?['river','complex']:[]),...(st.wk.o?['bay','estuary','sea']:[])]
 // The Great Lakes are stored in county pieces with straight cuts, so their own shoreline is highlighted instead, and imagery shows the water itself
 const LAKES=['Lake Superior','Lake Michigan','Lake Huron','Lake Erie','Lake Ontario'],GREAT=['all',oneOf('n',LAKES),['>',['coalesce',G('km'),0],1000]],great=h=>h?.kind==='water'&&LAKES.includes(h.p.n)&&h.p.km>1000
+const WET=10,wetOn=()=>{const on=st.w&&roadLive&&!(satellite&&sel.size>0&&sel.size<51);return {lake:on&&st.wk.l&&st.wk.res&&st.wk.pond,river:on&&st.wk.r}},wetTypes=w=>[...(w.lake?['lake','res','pond']:[]),...(w.river?['river','complex']:[])]
 const OPEN=new Set(['bay','estuary','sea'])
 const anyLake=()=>st.wk.l||st.wk.res||st.wk.pond
 function refresh(){
@@ -248,6 +252,8 @@ function refresh(){
   const ocean=st.w&&st.wk.o&&!satellite;show('sea',!satellite);show('sea-o',ocean);show('sea-l',st.w&&st.wk.l&&!satellite&&!one);show('mask-o',ocean&&one)
   const kinds=waterKinds().filter(k=>!satellite||k!=='sea'),W=st.w&&kinds.length;put('w-fill',W,all(oneOf('t',kinds),...S));put('w-line',W,all(oneOf('t',kinds.filter(k=>!OPEN.has(k))),['!',GREAT],...S));tone('w-fill','fill-color',satellite?['case',GREAT,'rgba(0,0,0,0)',pal().water]:pal().water)
   const shoreOn=st.w&&st.wk.o;for(const x of ['coast','coast-glow'])put(x,shoreOn,all(...S));show('l-sea',shoreOn&&st.l&&!one)
+  {const w=wetOn(),K=[...(w.lake?['lake','pond']:[]),...(w.river?['river']:[])],T=wetTypes(w);put('wd-fill',K.length,oneOf('class',K));put('wd-line',K.length,oneOf('class',K))
+    const o=T.length?['step',['zoom'],1,WET,['case',['all',oneOf('t',T),['!',['boolean',['feature-state','solo'],false]]],0,1]]:1;tone('w-fill','fill-opacity',o);tone('w-line','line-opacity',o)}
   put('l-water',W,all(oneOf('t',kinds.filter(k=>k!=='river')),...S))
   const r=st.w&&st.wk.r
   show('rivers-lo',r);put('rivers',r,all(...S,anyLake()?['!=',G('a'),1]:null));put('l-river',r&&st.l,all(['has','n'],['>=',G('o'),3],...S))
@@ -275,11 +281,44 @@ function refresh(){
 }
 // Stored pieces still drawn beside the live ones: business and other side routes, and unsigned four-digit local state routes
 const SIDE=['any',...['Business','Alternate','Bypass','Truck','Spur','Loop','Connector','Express','Scenic'].map(w=>['in',w,['coalesce',['get','n'],'']])],LOCAL=['all',['in',['get','s'],['literal',['42','15']]],['>=',['length',['to-string',['coalesce',['get','r'],'']]],4]]
+// ---- Close-up water. A stored lake that the detailed tiles do not have stays visible, and a detailed shape borrows its name from the stored one
+const polysOf=g=>g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[]
+const inRing=(r,x,y)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if(a[1]>y!==b[1]>y&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+const inShape=(P,x,y)=>P.some(p=>inRing(p[0],x,y)&&!p.slice(1).some(h=>inRing(h,x,y)))
+const boxOf=P=>{const b=[1e9,1e9,-1e9,-1e9];for(const p of P)for(const [x,y] of p[0]){if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}return b}
+const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3]
+// A few points inside a shape, on a grid that gets finer until it hits
+function inside(P,b=boxOf(P)){for(const n of [3,6,12]){const o=[];for(let i=0;i<n&&o.length<9;i++)for(let j=0;j<n&&o.length<9;j++){const x=b[0]+(b[2]-b[0])*(i+.5)/n,y=b[1]+(b[3]-b[1])*(j+.5)/n;if(inShape(P,x,y))o.push([x,y])}if(o.length>1||n===12&&o.length)return o}return []}
+const shapeOf=f=>{const P=polysOf(f.geometry);return {f,P,b:boxOf(P)}}
+const judged=new Map(),named=new Map()
+function judge(){
+  const w=wetOn(),T=new Set(wetTypes(w)),z=Math.floor(map.getZoom());if(!T.size||z<WET||!map.getLayer('wd-fill'))return
+  const todo=new Map();for(const f of map.queryRenderedFeatures({layers:['w-fill']})){const q=judged.get(f.id);if(f.id==null||!T.has(f.properties.t)||q===true||q>=z)continue;(todo.get(f.id)||todo.set(f.id,[]).get(f.id)).push(f)}
+  if(todo.size){
+    const D=map.queryRenderedFeatures({layers:['wd-fill']}).map(shapeOf)
+    for(const [id,fs] of todo){
+      let n=0,k=0;for(const f of fs){const a=shapeOf(f),near=D.filter(d=>meets(a.b,d.b));for(const [x,y] of inside(a.P,a.b)){n++;const d=near.find(d=>inShape(d.P,x,y));if(d){k++;if(great({kind:'water',p:f.properties}))map.setFeatureState({source:'streets',sourceLayer:'water',id:d.f.id},{great:true})}}}
+      const solo=k<n*.25;if(judged.has(id)?!solo:solo)map.setFeatureState({source:'base',sourceLayer:'water',id},{solo});judged.set(id,solo?z:true)
+    }
+  }
+  // A lake found by search is marked with its detailed outline once that has loaded
+  const o=picked;if(o?.kind==='water'&&o.hl?.water&&(o.at||o.click)){const f=map.queryRenderedFeatures(map.project(o.at||o.click),{layers:['wd-fill']})[0];if(f&&!great(o.h)){o.hl={wet:['==',['id'],f.id]};highlight()}}
+}
+const hidden=f=>map.getZoom()>=WET&&wetTypes(wetOn()).includes(f.properties.t)&&judged.get(f.id)===true
+function wetHit(f,under){
+  let q=named.get(f.id);if(!q){
+    const d=shapeOf(f),river=f.properties.class==='river',a=map.project([d.b[0],d.b[3]]),e=map.project([d.b[2],d.b[1]]),lim=(v,m)=>Math.max(0,Math.min(m,v)),c=map.getContainer()
+    let best=null;for(const x of map.queryRenderedFeatures([[lim(a.x,c.clientWidth),lim(a.y,c.clientHeight)],[lim(e.x,c.clientWidth),lim(e.y,c.clientHeight)]],{layers:['w-fill']})){if(['river','complex'].includes(x.properties.t)!==river||OPEN.has(x.properties.t))continue;const g=shapeOf(x),n=inside(g.P,g.b).filter(p=>inShape(d.P,...p)).length+inside(d.P,d.b).filter(p=>inShape(g.P,...p)).length;if(n&&(!best||n>best.n||n===best.n&&x.properties.n&&!best.p.n))best={n,p:x.properties}}
+    let n=best?.p.n;if(!n)for(const x of map.querySourceFeatures('streets',{sourceLayer:'water_name'})){const C=x.geometry.type==='Point'?[x.geometry.coordinates]:x.geometry.type==='LineString'?x.geometry.coordinates:[];if(x.properties.name&&C.some(p=>inShape(d.P,...p))){n=x.properties.name;break}}
+    q=best?{...best.p,n}:{t:river?'river':f.properties.class==='pond'?'pond':'lake',n,s:under,src:'OSM',dry:f.properties.intermittent};named.set(f.id,q);if(named.size>4000)named.clear()
+  }
+  return {kind:'water',p:q.s?q:{...q,s:under},id:'d'+f.id,did:f.id,f}
+}
 const LAYER={state:'states',county:'counties',town:'towns'},mark=(a,k,v)=>a&&map.setFeatureState({source:'admin',sourceLayer:LAYER[a.kind],id:a.id},{[k]:v})
 let marked=null,hovered=null
 function highlight(){
   const f=picked?.hl||{}
-  for(const [id,k] of [['hl-line','roads'],['hl-line-lo','roads'],['hl-rail','rail'],['hl-rail-lo','rail'],['hl-river','river'],['hl-coast','coast'],['hl-reach','reach'],['hl-nj','reach'],['hl-water','water'],['hl-water-fill','water']])map.setFilter(id,f[k]||NONE)
+  for(const [id,k] of [['hl-line','roads'],['hl-line-lo','roads'],['hl-rail','rail'],['hl-rail-lo','rail'],['hl-river','river'],['hl-coast','coast'],['hl-reach','reach'],['hl-nj','reach'],['hl-water','water'],['hl-wet','wet'],['hl-wet-fill','wet'],['hl-water-fill','water']])map.setFilter(id,f[k]||NONE)
   map.setFilter('hl-hw',picked?.hw||NONE);map.setFilter('thl',picked?.towns?.length?['in',['id'],['literal',picked.towns]]:NONE)
   mark(marked,'sel',false);marked=picked?.area||null;mark(marked,'sel',true)
   spot=picked?.pt?{type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:{type:'Point',coordinates:picked.pt}}]}:EMPTY;map.getSource('spot')?.setData(spot)
@@ -287,14 +326,14 @@ function highlight(){
 }
 
 // ---- Picking
-const HIT=[['pins','pin'],['hn-t','road'],['hn-i','road'],['hn-u','road'],['hn-s','road'],['r-t','road'],['r-i','road'],['r-u','road'],['r-s','road'],['r-t-lo','road'],['r-i-lo','road'],['r-u-lo','road'],['r-s-lo','road'],['h-i','road'],['h-u','road'],['h-s','road'],['t-amtrak','rail'],['t-sys','rail'],['t-class1','rail'],['t-short','rail'],['t-amtrak-lo','rail'],['t-sys-lo','rail'],['t-class1-lo','rail'],['t-short-lo','rail'],['st-case','street'],['coast','coast'],['w-fill','water'],['reach','flow'],['nj','flow'],['reach-dash','flow'],['nj-dash','flow'],['rivers','river'],['f-town','town'],['f-county','county'],['land','state']]
+const HIT=[['pins','pin'],['hn-t','road'],['hn-i','road'],['hn-u','road'],['hn-s','road'],['r-t','road'],['r-i','road'],['r-u','road'],['r-s','road'],['r-t-lo','road'],['r-i-lo','road'],['r-u-lo','road'],['r-s-lo','road'],['h-i','road'],['h-u','road'],['h-s','road'],['t-amtrak','rail'],['t-sys','rail'],['t-class1','rail'],['t-short','rail'],['t-amtrak-lo','rail'],['t-sys-lo','rail'],['t-class1-lo','rail'],['t-short-lo','rail'],['st-case','street'],['coast','coast'],['wd-fill','water'],['w-fill','water'],['reach','flow'],['nj','flow'],['reach-dash','flow'],['nj-dash','flow'],['rivers','river'],['f-town','town'],['f-county','county'],['land','state']]
 // A stored highway piece that the live layer has replaced is invisible, so it cannot be clicked up close
 const drawn=f=>!roadLive||f.sourceLayer!=='roads'||f.layer.id.startsWith('r-t-')||map.getZoom()<FULL||f.layer.id==='r-s'&&['42','15'].includes(f.properties.s)&&String(f.properties.r||'').length>=4
 function liveRoad(f,under){
   const k=f.layer.id.split('-')[1],p=f.properties;if(f.layer.id.startsWith('h-'))return {k,n:{i:'Interstate highway',u:'U.S. route',s:'State route'}[k],bare:true,live:true,s:k==='s'?under:undefined}
   const L=routesOn(p,under);if(k==='t')return {k,n:p.name,s:under,live:true,also:L.map(x=>x.n)};const x=L.find(x=>x.k===k);return x&&{...x,live:true,also:L.filter(y=>y!==x).map(y=>y.n)}
 }
-const EXACT=new Set(['w-fill','f-town','f-county','land'])
+const EXACT=new Set(['wd-fill','w-fill','f-town','f-county','land'])
 function hit(p,pad){
   const seen=id=>(map.getLayoutProperty(id,'visibility')||'visible')!=='none',live=HIT.map(a=>a[0]).filter(id=>map.getLayer(id)&&seen(id)),box=[[p.x-pad,p.y-pad],[p.x+pad,p.y+pad]]
   const under=map.queryRenderedFeatures(p,{layers:['land']})[0]?.properties.s,masked=sel.size>0&&sel.size<51&&!sel.has(under)
@@ -303,7 +342,7 @@ function hit(p,pad){
   if(masked)return edge()||(under?{kind:'state',p:{s:under},id:+under}:null)
   const near=map.queryRenderedFeatures(box,{layers:live.filter(x=>!EXACT.has(x))}),at=map.queryRenderedFeatures(p,{layers:live.filter(x=>EXACT.has(x))})
   const spot=map.unproject(p),here=[spot.lng,spot.lat],close=fs=>fs.length<2?fs[0]:fs.map(f=>[nearest(strips(f.geometry),here).d,f]).sort((a,b)=>a[0]-b[0])[0][1]
-  for(const [id,kind] of HIT){const fs=(EXACT.has(id)?at:near).filter(f=>f.layer.id===id&&drawn(f)&&!(id==='w-fill'&&OPEN.has(f.properties.t))),f=kind==='street'||id.startsWith('h-')?close(fs):fs.find(f=>!f.properties.c)||fs[0];if(f&&f.source==='streets'&&kind==='road'){const p=liveRoad(f,under);if(p)return {kind,p,id:f.id,f};continue}if(f)return {kind,p:kind==='street'?{k:f.properties.ramp?4:CLASS[f.properties.class]??3,s:under}:f.properties,id:f.id,f}}
+  for(const [id,kind] of HIT){const fs=(EXACT.has(id)?at:near).filter(f=>f.layer.id===id&&drawn(f)&&!(id==='w-fill'&&(OPEN.has(f.properties.t)||hidden(f)))),f=kind==='street'||id.startsWith('h-')?close(fs):fs.find(f=>!f.properties.c)||fs[0];if(f&&f.source==='streets'&&kind==='road'){const p=liveRoad(f,under);if(p)return {kind,p,id:f.id,f};continue}if(f&&id==='wd-fill')return wetHit(f,under);if(f)return {kind,p:kind==='street'?{k:f.properties.ramp?4:CLASS[f.properties.class]??3,s:under}:f.properties,id:f.id,f}}
   return null
 }
 const same=h=>LAYER[h.kind]||h.kind==='water'?h.kind+h.id:h.kind+'|'+(h.p.n||h.id||'')+'|'+(h.p.k||h.p.o||'')+'|'+(h.p.g||h.p.s||'')
@@ -318,7 +357,7 @@ function hover(h){
   if(hover.k==='road'){asking++;clearTimeout(resting);shown=null}
   const k=h?same(h):'';if(k===hover.k)return;hover.k=k
   mark(hovered,'hov',false);hovered=h&&LAYER[h.kind]?{kind:h.kind,id:h.kind==='state'?+h.p.s:h.id}:null;mark(hovered,'hov',true)
-  let fs=[];if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[great(h)?'coast':h.f.layer.id]});fs=q.filter(f=>great(h)?f.properties.n===h.p.n:same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
+  let fs=[];if(h?.f&&!hovered&&h.kind!=='pin'){const q=map.queryRenderedFeatures({layers:[great(h)?'coast':h.f.layer.id]});fs=q.filter(f=>great(h)?f.properties.n===h.p.n:h.did?f.id===h.did:same({kind:h.kind,p:h.p.live?liveRoad(f,h.p.s)||{}:f.properties,id:f.id})===k).slice(0,400).map(f=>({type:'Feature',properties:{},geometry:f.geometry}))}
   map.getSource('hov')?.setData(fs.length?{type:'FeatureCollection',features:fs}:EMPTY)
 }
 
@@ -393,7 +432,8 @@ const ZOOM={water:p=>p.t==='river'?'river':['bay','estuary','sea'].includes(p.t)
 function describe(h){
   const p=h.p,o={title:p.n,sub:'',rows:[],note:'',kind:h.kind,h}
   const pop=q=>[['Population (2023 est.)',q.p?fmt(q.p):'—'],['Land area',q.a!=null?(q.a<100?q.a.toFixed(1):fmt(Math.round(q.a)))+' sq mi':'—'],['Density',q.p&&q.a?fmt(Math.round(q.p/q.a))+' / sq mi':'—']]
-  if(h.kind==='water'){o.title=p.n||'Unnamed '+(TN[p.t]||'water').toLowerCase();o.sub=TN[p.t]+' · '+stateName(p.s);o.rows=[['Type',TN[p.t]||'Water'],['Surface area',area(p.km)]];if(p.g)o.rows.push(['GNIS',p.g]);o.note=p.src==='NWI'?'USFWS National Wetlands Inventory open water. The name is inferred from a GNIS point. The outline may show only part of the waterbody.':p.src==='Natural Earth'?'Generalized national outline.':'Source: '+(SRC[p.src]||p.src||'USGS NHD')+'. Area is approximate and can extend past the state line.'+(p.sp?' The name is inferred from a GNIS point inside an unnamed outline.':'');o.hl=great(h)?(o.sub='One of the Great Lakes',{coast:['==',G('n'),p.n]}):{water:['==',['id'],h.id]}}
+  if(h.kind==='water'){o.title=p.n||'Unnamed '+(TN[p.t]||'water').toLowerCase();o.sub=TN[p.t]+' · '+stateName(p.s);o.rows=[['Type',TN[p.t]||'Water'],['Surface area',area(p.km)]];if(p.g)o.rows.push(['GNIS',p.g]);o.note=p.src==='NWI'?'USFWS National Wetlands Inventory open water. The name is inferred from a GNIS point. The outline may show only part of the waterbody.':p.src==='Natural Earth'?'Generalized national outline.':'Source: '+(SRC[p.src]||p.src||'USGS NHD')+'. Area is approximate and can extend past the state line.'+(p.sp?' The name is inferred from a GNIS point inside an unnamed outline.':'');o.hl=great(h)?(o.sub='One of the Great Lakes',{coast:['==',G('n'),p.n]}):h.did?{wet:['==',['id'],h.did]}:{water:['==',['id'],h.id]}
+    if(h.did){if(p.km==null)o.rows=o.rows.filter(r=>r[0]!=='Surface area');if(p.dry)o.rows.push(['Water','Seasonal']);o.note='Shape: © OpenStreetMap contributors, via OpenFreeMap.'+(p.src==='OSM'?'':' Name and size: '+(SRC[p.src]||'USGS NHD')+'. Size is approximate.')}}
   else if(h.kind==='coast'){const mi=arch.shore.miles[p.s],lake=p.k==='l';o.sub=SHORE[p.k]+' · '+stateName(p.s);o.rows=[['Shore of',stateName(p.s)]];if(p.n==='Gulf of America')o.rows.push(['Also called','Gulf of Mexico']);if(mi)o.rows.push(['All '+stateName(p.s)+' shoreline',fmt(mi)+' mi'])
     o.note='Shoreline: US Census Bureau. Water names: USGS and Natural Earth. Length: NOAA, for the whole state, following every bay, island and tidal river.';o.hl={coast:['all',['==',G('n'),p.n],['==',G('s'),p.s]]};o.box=arch.shore.box[p.s+'|'+p.n]}
   else if(h.kind==='pin'){o.sub='Name location · '+(p.l?'mapped shoreline':'shoreline unverified');o.rows=[['Type',TN[p.t]],['State',stateName(p.s)]];o.note='Source: '+(SRC[p.src]||p.src)+(p.ref?' '+p.ref:'')+(p.l?'':'. This marks a recorded name. It is not a verified outline.')}
@@ -417,12 +457,12 @@ function zoomTo(o){
   if(o.state)return fit([o.state])
   if(o.box)return frame(o.box)
   const f=o.h?.f,a=o.area;let fs=o.strand?.features||[]
-  if(a)fs=map.querySourceFeatures('admin',{sourceLayer:LAYER[a.kind],filter:['==',['id'],a.id]});else if(o.hl?.water)fs=map.querySourceFeatures('base',{sourceLayer:'water',filter:o.hl.water});else if(o.hl?.reach){for(const [s,l] of [['streams','reach'],['nj','nj']])fs.push(...map.querySourceFeatures(s,{sourceLayer:l,filter:o.hl.reach}));if(!fs.length&&o.hl.river)fs=map.querySourceFeatures('base',{sourceLayer:'rivers',filter:o.hl.river})}
+  if(a)fs=map.querySourceFeatures('admin',{sourceLayer:LAYER[a.kind],filter:['==',['id'],a.id]});else if(o.hl?.wet)fs=map.querySourceFeatures('streets',{sourceLayer:'water',filter:o.hl.wet});else if(o.hl?.water)fs=map.querySourceFeatures('base',{sourceLayer:'water',filter:o.hl.water});else if(o.hl?.reach){for(const [s,l] of [['streams','reach'],['nj','nj']])fs.push(...map.querySourceFeatures(s,{sourceLayer:l,filter:o.hl.reach}));if(!fs.length&&o.hl.river)fs=map.querySourceFeatures('base',{sourceLayer:'rivers',filter:o.hl.river})}
   const b=bounds(fs.length?fs:f?[f]:[]);if(b)frame(b);else if(o.at)map.flyTo({center:o.at,zoom:Math.max(13,map.getZoom())})
 }
 let cardNo=0
 function card(o,pt){
-  const no=++cardNo;picked=o?{hw:o.hw,strand:o.strand,hl:o.hl,pt,area:o.area,kind:o.kind}:null;highlight();const i=$('info');if(!o){i.style.display='none';return}
+  const no=++cardNo;picked=o?{hw:o.hw,strand:o.strand,hl:o.hl,pt,area:o.area,kind:o.kind,at:o.at,click:o.click,h:o.h}:null;highlight();const i=$('info');if(!o){i.style.display='none';return}
   o.at=pt||o.at;draw(o,i);i.scrollTop=0
   if(['road','rail','flow','river'].includes(o.kind)&&(o.kind==='road'||o.kind==='rail'||o.title.indexOf('Unnamed')))route(o).then(r=>{if(no!==cardNo||!r)return;o.rows=[...r.rows,...o.rows.filter(x=>x[0]!=='State')];o.body=r.body;o.box=r.box;picked.towns=r.ids;if(r.gnis&&!o.gnis){o.gnis=r.gnis;picked.hl={...o.hl,reach:['==',G('g'),r.gnis]};o.hl=picked.hl}draw(o,i);highlight()}).catch(e=>console.warn(e.message))
   if(o.kind==='water'&&o.h?.f){const set=new Set([o.h.p.s]),pts=[];(function go(c){typeof c[0]==='number'?pts.push(c):c.forEach(go)})(o.h.f.geometry.coordinates);const step=Math.max(1,Math.floor(pts.length/40)),W=innerWidth,H=innerHeight;for(let j=0;j<pts.length;j+=step){const q=map.project(pts[j]);if(q.x>0&&q.y>0&&q.x<W&&q.y<H){const s=map.queryRenderedFeatures(q,{layers:['land']})[0]?.properties.s;if(s)set.add(s)}}if(set.size>1){o.rows.splice(2,0,['Borders',[...set].map(s=>SN[s].ab).sort().join(', ')]);draw(o,i)}}
@@ -527,7 +567,7 @@ function controls(){
   const on=(id,f)=>$(id).onchange=e=>{f(e.target.checked);done()},all=(o,q)=>{if(!Object.values(o).some(Boolean))document.querySelectorAll(q).forEach(x=>{x.checked=true;o[x.dataset.k||x.dataset.c1||x.dataset.o||x.dataset.w]=true})},up=(k,id)=>{if(!st[k])st[k]=$(id).checked=true}
   on('tState',v=>st.states=v);on('tC',v=>st.c=v);on('tT',v=>st.t=v);on('tL',v=>st.l=v);on('tN',v=>{st.num=v;if(v)up('h','tH')})
   on('tD',v=>{st.d=v;reach(v)})
-  on('tH',v=>{st.h=v;reach(v);if(v)all(st.hk,'input[data-k]');open('hx','hsub',v)});on('tR',v=>{st.r=v;open('rx','rsub',v)});on('tW',v=>{st.w=v;if(v)all(st.wk,'input[data-w]');open('wx','wsub',v)})
+  on('tH',v=>{st.h=v;reach(v);if(v)all(st.hk,'input[data-k]');open('hx','hsub',v)});on('tR',v=>{st.r=v;open('rx','rsub',v)});on('tW',v=>{st.w=v;reach(v);if(v)all(st.wk,'input[data-w]');open('wx','wsub',v)})
   on('tRn',v=>{st.rn=v;if(v)up('r','tR')});on('tRs',v=>{st.rs=v;if(v)up('r','tR')})
   $('layb').addEventListener('change',e=>{const d=e.target.dataset,v=e.target.checked,rail=()=>{if(v){up('rn','tRn');up('r','tR')}}
     if(d.k){st.hk[d.k]=v;if(v)up('h','tH')}
@@ -631,12 +671,12 @@ async function start(){
   map=new maplibregl.Map({container:'map',style:style(),bounds:[-125,24.3,-66.5,49.6],fitBoundsOptions:{padding:pad()},minZoom:2,maxZoom:18,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,fadeDuration:0,maxTileCacheSize:phone?24:80,pixelRatio:Math.min(devicePixelRatio||1,2),cancelPendingTileRequestsWhileZooming:true})
   load('tiles/border.json').then(g=>{foreign=JSON.parse(new TextDecoder().decode(g.b));map.getSource('abroad')?.setData(foreign)}).catch(e=>console.warn(e.message));map.touchZoomRotate.disableRotation();map.keyboard.disableRotation()
   controls()
-  map.on('style.load',()=>{icons();refresh();scale()})
+  map.on('style.load',()=>{judged.clear();icons();refresh();scale()})
   map.once('load',()=>{(async()=>{const M=2**20;await src.admin.hold(phone?1.7*M:2.7*M);await src.coast.hold(phone?8e5:16e5);await src.overview.hold(1e9);await src.base.hold(phone?1.3*M:3.6*M)})().catch(e=>console.warn(e.message));$('load').remove();for(const f of [...BOLD,...MED,...ITA])font(f+'-0-255').catch(()=>{})})
   map.on('sourcedata',e=>{if(e.sourceId==='streets'&&!roadLive&&!roadWait&&map.getSource('streets')?.vectorLayerIds)setLive(true);else if(e.sourceId==='streets'&&e.sourceDataType==='metadata')setLive(true)})
   map.on('data',e=>{if(e.sourceId==='live'&&e.tile)gotImage=true})
-  map.on('move',scale);map.on('moveend',hint)
-  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404&&e.tile)mourn('live',e.tile);if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(e.tile)mourn('streets',e.tile);if(st.d||st.h)toast(st.d?'Some roads did not load. Trying again…':'Showing the stored highways until the detailed ones load again.')}else toast(e.error?.message?.includes(' 404')?'The map has been updated. Reload this page to carry on.':'Some map data could not load. Move the map to try again.',9000)})
+  map.on('idle',judge);map.on('move',scale);map.on('moveend',hint)
+  map.on('error',e=>{if(e.error?.name==='AbortError')return;console.warn(e.error?.message||e);if(e.sourceId==='live'){if(live&&e.error?.status!==404&&e.tile)mourn('live',e.tile);if(live&&e.error?.status!==404)say(gotImage?'Some imagery is unavailable.':'Online imagery unavailable. Showing the stored wide view.',mode,9000)}else if(e.sourceId==='streets'){if(e.error?.status===404)return;setLive(false);if(e.tile)mourn('streets',e.tile);if(st.d||st.h||st.w)toast(st.w&&!st.d&&!st.h?'Showing the stored water until the detailed shapes load again.':st.d?'Some roads did not load. Trying again…':'Showing the stored highways until the detailed ones load again.')}else toast(e.error?.message?.includes(' 404')?'The map has been updated. Reload this page to carry on.':'Some map data could not load. Move the map to try again.',9000)})
   for(const [t,k] of [[window,'online'],[window,'focus'],[document,'visibilitychange']])t.addEventListener(k,()=>{if(!document.hidden)for(const go of [...naps])go()})
   map.on('click',e=>{
     if(e.originalEvent.detail>1)return // second half of a double-click zoom
