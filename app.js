@@ -298,7 +298,8 @@ function judge(){
     const D=map.queryRenderedFeatures({layers:['wd-fill']}).map(shapeOf)
     for(const [id,fs] of todo){
       let n=0,k=0;for(const f of fs){const a=shapeOf(f),near=D.filter(d=>meets(a.b,d.b));for(const [x,y] of inside(a.P,a.b)){n++;const d=near.find(d=>inShape(d.P,x,y));if(d){k++;if(great({kind:'water',p:f.properties}))map.setFeatureState({source:'streets',sourceLayer:'water',id:d.f.id},{great:true})}}}
-      const solo=k<n*.25;if(judged.has(id)?!solo:solo)map.setFeatureState({source:'base',sourceLayer:'water',id},{solo});judged.set(id,solo?z:true)
+      if(!k){const S=fs.map(shapeOf),B=S.map(q=>q.b),m=D.filter(d=>B.some(b=>meets(b,d.b))).filter(d=>inside(d.P,d.b).some(p=>S.some(q=>inShape(q.P,...p))));const size=b=>(b[2]-b[0])*(b[3]-b[1]);if(m.reduce((t,d)=>t+size(d.b),0)>.2*B.reduce((t,b)=>t+size(b),0))k=1}
+      const solo=!k;if(judged.has(id)?!solo:solo)map.setFeatureState({source:'base',sourceLayer:'water',id},{solo});judged.set(id,solo?z:true)
     }
   }
   // A lake found by search is marked with its detailed outline once that has loaded
