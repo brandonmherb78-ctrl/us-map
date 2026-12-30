@@ -612,7 +612,7 @@ function font(name){let p=fonts.get(name);if(!p){p=load('fonts/'+name+'.bin').th
 
 // ---- Start
 async function start(){
-  arch=await get('archives.json').then(r=>r.json());SN=arch.states;SYS=arch.systems
+  arch=await get('archives.json',{cache:'no-cache'}).then(r=>r.json());SN=arch.states;SYS=arch.systems
   await openStore();const files={},src={};for(const n of ['admin','base','overview','nj','streams'])files[n]=new pmtiles.PMTiles(src[n]=new Parts(n,arch[n]),new pmtiles.SharedPromiseCache(phone?60:120))
   maplibregl.addProtocol('us',async(req,ctl)=>{const [,n,z,x,y]=req.url.match(/^us:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/),t=await insist(()=>files[n].getZxy(+z,+x,+y,ctl.signal).catch(async e=>{if(!ctl.signal.aborted&&e.name!=='AbortError'){forget(files[n].cache,n);if(!e.fatal)await src[n].drop()}throw e}),ctl.signal);return {data:t?t.data:new ArrayBuffer(0)}})
   maplibregl.addProtocol('us-sat',(req,ctl)=>insist(()=>storedImage(req.url.slice(9)),ctl.signal))
@@ -639,6 +639,6 @@ async function start(){
   if(!phone){let q;map.on('mousemove',e=>{cancelAnimationFrame(q);q=requestAnimationFrame(()=>{const t=$('tip'),h=map.isMoving()?null:hit(e.point,5);map.getCanvas().style.cursor=h?'pointer':'';if(!h){hover(h);t.style.display='none';return}const say=h=>{const o=describe(h);t.innerHTML=single(h)&&!h.sure?esc(o.sub):esc(o.title)+'<small>'+esc(o.tip||o.sub)+'</small>'};if(single(h))hoverRoad(h,[e.lngLat.lng,e.lngLat.lat],say);else{hover(h);say(h)}t.style.display='block';t.style.left=Math.min(e.point.x+14,innerWidth-t.offsetWidth-8)+'px';t.style.top=Math.min(e.point.y+14,innerHeight-t.offsetHeight-8)+'px'})});for(const x of ['mouseout','movestart'])map.on(x,()=>{$('tip').style.display='none';hover(null)})}
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change',restyle);new MutationObserver(restyle).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})
 }
-start().catch(e=>{console.error(e);const l=$('load');if(l)l.textContent='The map could not start. Check your connection and reload the page.'})
+start().catch(e=>{console.error(e);const l=$('load');if(l)l.textContent=/webgl/i.test(String(e?.message||e))?'This browser cannot draw the map because its graphics (WebGL) are switched off. Turn on hardware acceleration or try another browser.':'The map could not start. Check your connection and reload the page.'})
 /* TEST */
 }
